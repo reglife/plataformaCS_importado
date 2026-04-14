@@ -184,26 +184,41 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET() {
-  const [total, active, inactive, atRisk, enrollments, duplicateEmails] = await Promise.all([
+  const countDupes = (field: string) =>
+    prisma.$queryRawUnsafe<{ count: bigint }[]>(`
+      SELECT COUNT(*) as count FROM (
+        SELECT "${field}" FROM students
+        WHERE "${field}" IS NOT NULL AND "${field}" != ''
+        GROUP BY "${field}" HAVING COUNT(*) > 1
+      ) d
+    `).then(r => Number(r[0]?.count || 0)).catch(() => 0);
+
+  const [total, active, inactive, atRisk, enrollments, dupEmail, dupDoc, dupPhone] = await Promise.all([
     prisma.student.count().catch(() => 0),
     prisma.student.count({ where: { status: "ACTIVE" } }).catch(() => 0),
     prisma.student.count({ where: { status: "INACTIVE" } }).catch(() => 0),
     prisma.student.count({ where: { status: "AT_RISK" } }).catch(() => 0),
     prisma.enrollment.count().catch(() => 0),
-    prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*) as count FROM (
-        SELECT email FROM students GROUP BY email HAVING COUNT(*) > 1
-      ) dupes
-    `.then(r => Number(r[0]?.count || 0)).catch(() => 0),
+    countDupes("email"),
+    countDupes("document"),
+    countDupes("phone"),
   ]);
 
+  const totalDupes = dupEmail + dupDoc + dupPhone;
+
   return NextResponse.json({
-    info: "Use POST para executar a sincronizacao. Use POST?onlyActive=true para sincronizar apenas membros ativos.",
-    students: { total, active, inactive, atRisk, duplicateEmails },
+    info: "POST = sync todos | POST?onlyActive=true = so ativos | POST?onlyActive=true remove inativos",
+    students: { total, active, inactive, atRisk },
     enrollments,
-    hint: duplicateEmails > 0
-      ? `Existem ${duplicateEmails} emails duplicados. Execute POST para remover.`
-      : "Nenhum email duplicado encontrado.",
+    duplicates: {
+      byEmail: dupEmail,
+      byCPF: dupDoc,
+      byPhone: dupPhone,
+      total: totalDupes,
+    },
+    hint: totalDupes > 0
+      ? `${totalDupes} grupos de duplicatas encontrados (email:${dupEmail} CPF:${dupDoc} tel:${dupPhone}). Execute POST para limpar.`
+      : "Nenhuma duplicata encontrada.",
     credentials: {
       CURSEDUCA_API_KEY: process.env.CURSEDUCA_API_KEY ? "configurado" : "NAO configurado",
       CURSEDUCA_ACCESS_TOKEN: process.env.CURSEDUCA_ACCESS_TOKEN ? "configurado" : "NAO configurado",
@@ -216,121 +231,136 @@ export async function GET() {
 // ==================== DEDUPLICATION ====================
 
 async function deduplicateStudents(results: { dedup: { merged: number; removed: number } }) {
-  // Find all emails that appear more than once
-  const duplicates: { email: string; count: bigint }[] = await prisma.$queryRaw`
-    SELECT email, COUNT(*) as count
+  // 1. Dedup by email (exact)
+  await dedupByField("email", results);
+
+  // 2. Dedup by CPF/document (same CPF = same person, even with different emails)
+  await dedupByField("document", results);
+
+  // 3. Dedup by phone (same phone = very likely same person)
+  await dedupByField("phone", results);
+}
+
+async function dedupByField(
+  field: "email" | "document" | "phone",
+  results: { dedup: { merged: number; removed: number } }
+) {
+  // Find values that appear more than once (ignore null)
+  const duplicates: { value: string; count: bigint }[] = await prisma.$queryRawUnsafe(`
+    SELECT "${field}" as value, COUNT(*) as count
     FROM students
-    GROUP BY email
+    WHERE "${field}" IS NOT NULL AND "${field}" != ''
+    GROUP BY "${field}"
     HAVING COUNT(*) > 1
-  `;
+  `);
 
   if (duplicates.length === 0) {
-    console.log("[Dedup] No duplicate emails found");
+    console.log(`[Dedup] No duplicate ${field}s found`);
     return;
   }
 
-  console.log(`[Dedup] Found ${duplicates.length} emails with duplicates`);
+  console.log(`[Dedup] Found ${duplicates.length} duplicate ${field}s`);
 
   for (const dup of duplicates) {
     try {
-      // Get all students with this email, ordered by most data
+      // Find all students matching this field value
+      const where = field === "email"
+        ? { email: dup.value }
+        : field === "document"
+        ? { document: dup.value }
+        : { phone: dup.value };
+
       const students = await prisma.student.findMany({
-        where: { email: dup.email },
+        where,
         include: {
           _count: {
             select: { enrollments: true, touchpoints: true, messages: true, tags: true, notes: true },
           },
         },
-        orderBy: { createdAt: "asc" }, // Keep the oldest
       });
 
       if (students.length <= 1) continue;
 
-      // Keep the one with most data, or the oldest if tied
+      // Keep the record with the most data (enrollments + interactions)
+      // Tiebreak: prefer ACTIVE over INACTIVE, then oldest createdAt
       const keeper = students.sort((a, b) => {
-        const aScore = a._count.enrollments + a._count.touchpoints + a._count.messages + a._count.tags;
-        const bScore = b._count.enrollments + b._count.touchpoints + b._count.messages + b._count.tags;
-        if (bScore !== aScore) return bScore - aScore; // most data first
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(); // oldest first
+        const aScore = a._count.enrollments * 3 + a._count.touchpoints + a._count.messages + a._count.tags;
+        const bScore = b._count.enrollments * 3 + b._count.touchpoints + b._count.messages + b._count.tags;
+        if (bScore !== aScore) return bScore - aScore;
+        // Prefer ACTIVE over INACTIVE
+        if (a.status === "ACTIVE" && b.status !== "ACTIVE") return -1;
+        if (b.status === "ACTIVE" && a.status !== "ACTIVE") return 1;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       })[0];
 
       const toRemove = students.filter((s) => s.id !== keeper.id);
 
       for (const dupe of toRemove) {
-        // Move enrollments to keeper
-        await prisma.enrollment.updateMany({
-          where: { studentId: dupe.id },
-          data: { studentId: keeper.id },
-        });
-
-        // Move touchpoints to keeper
-        await prisma.touchpoint.updateMany({
-          where: { studentId: dupe.id },
-          data: { studentId: keeper.id },
-        });
-
-        // Move messages to keeper
-        await prisma.message.updateMany({
-          where: { studentId: dupe.id },
-          data: { studentId: keeper.id },
-        });
-
-        // Move notes to keeper
-        await prisma.studentNote.updateMany({
-          where: { studentId: dupe.id },
-          data: { studentId: keeper.id },
-        });
-
-        // Merge tags (ignore conflicts)
-        const dupeTags = await prisma.studentTag.findMany({ where: { studentId: dupe.id } });
-        for (const dt of dupeTags) {
-          await prisma.studentTag.upsert({
-            where: { studentId_tagId: { studentId: keeper.id, tagId: dt.tagId } },
-            update: {},
-            create: { studentId: keeper.id, tagId: dt.tagId },
-          }).catch(() => {}); // ignore if already exists
-        }
-        await prisma.studentTag.deleteMany({ where: { studentId: dupe.id } });
-
-        // Update keeper with best data from dupe
-        await prisma.student.update({
-          where: { id: keeper.id },
-          data: {
-            phone: keeper.phone || dupe.phone,
-            document: keeper.document || dupe.document,
-            cursEducaId: keeper.cursEducaId || dupe.cursEducaId,
-            clintContactId: keeper.clintContactId || dupe.clintContactId,
-            lastAccessAt: laterDate(keeper.lastAccessAt, dupe.lastAccessAt),
-            progressPercent: Math.max(keeper.progressPercent, dupe.progressPercent),
-            healthScore: Math.max(keeper.healthScore, dupe.healthScore),
-          },
-        });
-
-        // Remove notifications pointing to dupe
-        await prisma.notification.deleteMany({ where: { studentId: dupe.id } });
-
-        // Remove tasks pointing to dupe (move would be complex)
-        await prisma.task.updateMany({
-          where: { studentId: dupe.id },
-          data: { studentId: keeper.id },
-        });
-
-        // Now safe to delete the duplicate
-        // Clear unique constraints that might conflict
-        await prisma.student.update({
-          where: { id: dupe.id },
-          data: { email: `__deleted_${dupe.id}@dedup`, cursEducaId: null, clintContactId: null },
-        });
-        await prisma.student.delete({ where: { id: dupe.id } });
-
-        results.dedup.removed++;
+        await mergeStudentIntoKeeper(keeper.id, dupe, results);
       }
 
       results.dedup.merged++;
     } catch (err) {
-      console.error(`[Dedup] Error deduplicating ${dup.email}:`, err);
+      console.error(`[Dedup] Error deduplicating ${field}=${dup.value}:`, err);
     }
   }
+}
+
+async function mergeStudentIntoKeeper(
+  keeperId: string,
+  dupe: { id: string; phone: string | null; document: string | null; cursEducaId: string | null; clintContactId: string | null; lastAccessAt: Date | null; progressPercent: number; healthScore: number },
+  results: { dedup: { removed: number } }
+) {
+  // Move all relations to keeper
+  await prisma.enrollment.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+  await prisma.touchpoint.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+  await prisma.message.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+  await prisma.studentNote.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+  await prisma.task.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+  await prisma.notification.updateMany({ where: { studentId: dupe.id }, data: { studentId: keeperId } });
+
+  // Merge tags (skip if already exists on keeper)
+  const dupeTags = await prisma.studentTag.findMany({ where: { studentId: dupe.id } });
+  for (const dt of dupeTags) {
+    await prisma.studentTag.upsert({
+      where: { studentId_tagId: { studentId: keeperId, tagId: dt.tagId } },
+      update: {},
+      create: { studentId: keeperId, tagId: dt.tagId },
+    }).catch(() => {});
+  }
+  await prisma.studentTag.deleteMany({ where: { studentId: dupe.id } });
+
+  // Merge best data into keeper
+  const keeper = await prisma.student.findUnique({ where: { id: keeperId } });
+  if (keeper) {
+    await prisma.student.update({
+      where: { id: keeperId },
+      data: {
+        phone: keeper.phone || dupe.phone,
+        document: keeper.document || dupe.document,
+        cursEducaId: keeper.cursEducaId || dupe.cursEducaId,
+        clintContactId: keeper.clintContactId || dupe.clintContactId,
+        lastAccessAt: laterDate(keeper.lastAccessAt, dupe.lastAccessAt),
+        progressPercent: Math.max(keeper.progressPercent, dupe.progressPercent),
+        healthScore: Math.max(keeper.healthScore, dupe.healthScore),
+      },
+    });
+  }
+
+  // Nullify unique fields on dupe before deleting
+  await prisma.student.update({
+    where: { id: dupe.id },
+    data: {
+      email: `__deleted_${dupe.id}@dedup`,
+      cursEducaId: null,
+      clintContactId: null,
+      document: null,
+      phone: null,
+    },
+  });
+  await prisma.student.delete({ where: { id: dupe.id } });
+
+  results.dedup.removed++;
 }
 
 function laterDate(a: Date | null, b: Date | null): Date | null {
