@@ -39,11 +39,13 @@ COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/src/generated ./src/generated
 
-COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 COPY --from=builder /app/node_modules/dotenv ./node_modules/dotenv
-COPY --from=builder /app/node_modules/.bin/prisma ./node_modules/.bin/prisma
+
+# Fix Windows CRLF line endings and ensure script is executable
+COPY --from=builder /app/scripts ./scripts
+RUN sed -i 's/\r$//' scripts/start.sh && chmod +x scripts/start.sh
 
 USER nextjs
 
