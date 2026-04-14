@@ -150,6 +150,12 @@ export async function POST(req: NextRequest) {
 
     console.log(`[Sync] Step 2 done: ${results.enrollments.imported} imported, ${results.enrollments.updated} updated`);
 
+    // ========== STEP 2.5: Derive student status from enrollments ==========
+    // A student is ACTIVE only if they have at least one enrollment "em andamento" (situation=ACTIVE)
+    console.log("[Sync] Step 2.5: Updating student status from enrollment status...");
+    const statusUpdated = await updateStudentStatusFromEnrollments();
+    console.log(`[Sync] Step 2.5 done: ${statusUpdated.activated} activated, ${statusUpdated.deactivated} deactivated`);
+
     // ========== STEP 3: Link Clint contacts ==========
     console.log("[Sync] Step 3: Linking Clint contacts...");
     try {
@@ -514,6 +520,60 @@ async function syncEnrollmentForStudent(
       data: { progressPercent: avgProgress },
     });
   }
+}
+
+// ==================== STATUS FROM ENROLLMENTS ====================
+
+/**
+ * Derive student ACTIVE/INACTIVE status from enrollment data.
+ * A student is ACTIVE only if they have at least one enrollment "em andamento"
+ * (situation = "ACTIVE", i.e. situationId = 1 from Curseduca).
+ * Students with no ACTIVE enrollments are marked INACTIVE.
+ */
+async function updateStudentStatusFromEnrollments(): Promise<{ activated: number; deactivated: number }> {
+  // Get IDs of students that have at least one ACTIVE enrollment
+  const activeEnrollmentRows = await prisma.enrollment.findMany({
+    where: { situation: "ACTIVE" },
+    select: { studentId: true },
+    distinct: ["studentId"],
+  });
+
+  const studentIdsWithActiveEnrollment = activeEnrollmentRows.map((r) => r.studentId);
+
+  let activated = 0;
+  let deactivated = 0;
+
+  if (studentIdsWithActiveEnrollment.length > 0) {
+    // Activate students who have an active enrollment (but aren't already ACTIVE or CHURNED)
+    const activateResult = await prisma.student.updateMany({
+      where: {
+        id: { in: studentIdsWithActiveEnrollment },
+        status: { notIn: ["ACTIVE", "CHURNED"] },
+      },
+      data: { status: "ACTIVE" },
+    });
+    activated = activateResult.count;
+
+    // Deactivate students who have NO active enrollment (exclude CHURNED, GRADUATED)
+    const deactivateResult = await prisma.student.updateMany({
+      where: {
+        id: { notIn: studentIdsWithActiveEnrollment },
+        status: { notIn: ["INACTIVE", "CHURNED", "GRADUATED"] },
+      },
+      data: { status: "INACTIVE" },
+    });
+    deactivated = deactivateResult.count;
+  } else {
+    // No active enrollments found at all — mark everyone not CHURNED/GRADUATED as INACTIVE
+    const deactivateResult = await prisma.student.updateMany({
+      where: { status: { notIn: ["INACTIVE", "CHURNED", "GRADUATED"] } },
+      data: { status: "INACTIVE" },
+    });
+    deactivated = deactivateResult.count;
+  }
+
+  console.log(`[StatusSync] ${studentIdsWithActiveEnrollment.length} students have active enrollments`);
+  return { activated, deactivated };
 }
 
 // ==================== CLINT LINKING ====================
