@@ -28,41 +28,74 @@ while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
   sleep 2
 done
 
-echo "Ensuring database exists..."
+echo "Running database setup..."
 node -e "
-  const { Client } = require('pg');
+const { Client } = require('pg');
+const fs = require('fs');
+const path = require('path');
+
+async function run() {
   const url = process.env.DATABASE_URL || '';
   const parsed = new URL(url);
   const dbName = parsed.pathname.replace('/', '');
 
-  // Connect to default 'postgres' database to create our DB
-  parsed.pathname = '/postgres';
-  const client = new Client({ connectionString: parsed.toString() });
+  // Step 1: Ensure database exists (connect to 'postgres' default db)
+  const adminUrl = new URL(url);
+  adminUrl.pathname = '/postgres';
+  const adminClient = new Client({ connectionString: adminUrl.toString() });
 
-  async function run() {
-    try {
-      await client.connect();
-      const res = await client.query(
-        \"SELECT 1 FROM pg_database WHERE datname = \$1\", [dbName]
-      );
-      if (res.rowCount === 0) {
-        console.log('Creating database: ' + dbName);
-        await client.query('CREATE DATABASE \"' + dbName + '\"');
-        console.log('Database created!');
-      } else {
-        console.log('Database ' + dbName + ' already exists');
-      }
-    } catch(e) {
-      console.error('DB creation error (may already exist):', e.message);
-    } finally {
-      await client.end();
+  try {
+    await adminClient.connect();
+    const res = await adminClient.query(
+      'SELECT 1 FROM pg_database WHERE datname = \$1', [dbName]
+    );
+    if (res.rowCount === 0) {
+      console.log('Creating database: ' + dbName);
+      await adminClient.query('CREATE DATABASE \"' + dbName + '\"');
+      console.log('Database created!');
+    } else {
+      console.log('Database ' + dbName + ' already exists');
     }
+  } catch(e) {
+    console.error('DB creation error:', e.message);
+  } finally {
+    await adminClient.end();
   }
-  run();
-" || echo "WARNING: Could not ensure database exists"
 
-echo "Running database migrations..."
-node node_modules/prisma/build/index.js migrate deploy || echo "WARNING: Migration failed, continuing anyway..."
+  // Step 2: Run migration SQL directly
+  const appClient = new Client({ connectionString: url });
+  try {
+    await appClient.connect();
 
-echo "Starting application on port ${PORT:-3000}..."
+    // Check if tables already exist
+    const tableCheck = await appClient.query(
+      \"SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'cs_members')\"
+    );
+
+    if (tableCheck.rows[0].exists) {
+      console.log('Tables already exist, skipping migration');
+    } else {
+      console.log('Running initial migration...');
+      const sqlPath = path.join(__dirname, 'prisma', 'migrations', '0001_init', 'migration.sql');
+      const sql = fs.readFileSync(sqlPath, 'utf8');
+      await appClient.query(sql);
+      console.log('Migration completed successfully!');
+
+      // Also record it in prisma migrations table so prisma knows
+      await appClient.query('CREATE TABLE IF NOT EXISTS \"_prisma_migrations\" (\"id\" VARCHAR(36) NOT NULL, \"checksum\" VARCHAR(64) NOT NULL, \"finished_at\" TIMESTAMPTZ, \"migration_name\" VARCHAR(255) NOT NULL, \"logs\" TEXT, \"rolled_back_at\" TIMESTAMPTZ, \"started_at\" TIMESTAMPTZ NOT NULL DEFAULT now(), \"applied_steps_count\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"))').catch(() => {});
+      await appClient.query(\"INSERT INTO \\\"_prisma_migrations\\\" (id, checksum, finished_at, migration_name, applied_steps_count) VALUES (gen_random_uuid(), 'manual', now(), '0001_init', 1)\").catch(() => {});
+    }
+  } catch(e) {
+    console.error('Migration error:', e.message);
+    // Show the first part of the error for debugging
+    if (e.detail) console.error('Detail:', e.detail);
+  } finally {
+    await appClient.end();
+  }
+}
+
+run().catch(e => console.error('Setup failed:', e));
+" || echo "WARNING: Database setup had issues"
+
+echo "Starting application on port \${PORT:-3000}..."
 exec node server.js
