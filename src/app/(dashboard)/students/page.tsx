@@ -10,6 +10,7 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Eye,
   MessageCircle,
   Phone,
@@ -73,13 +74,16 @@ export default function StudentsPage() {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [showSyncMenu, setShowSyncMenu] = useState(false);
   const perPage = 20;
 
-  async function handleSync() {
+  async function handleSync(onlyActive = false) {
     setSyncing(true);
     setSyncResult(null);
+    setShowSyncMenu(false);
     try {
-      const res = await fetch("/api/sync", { method: "POST" });
+      const url = onlyActive ? "/api/sync?onlyActive=true" : "/api/sync";
+      const res = await fetch(url, { method: "POST" });
       const data = await res.json();
       if (res.ok && data.success) {
         setSyncResult({ ok: true, msg: data.message });
@@ -128,13 +132,48 @@ export default function StudentsPage() {
           <h1 className="text-xl font-bold text-neutral-50">Alunos</h1>
           <p className="text-sm text-neutral-500 mt-0.5">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
         </div>
-        <Button onClick={handleSync} disabled={syncing} className="gap-2">
-          {syncing ? (
-            <><Loader2 className="h-4 w-4 animate-spin" /> Sincronizando...</>
-          ) : (
-            <><RefreshCw className="h-4 w-4" /> Sincronizar Curseduca</>
+        <div className="relative">
+          <div className="flex">
+            <Button
+              onClick={() => handleSync(false)}
+              disabled={syncing}
+              className="gap-2 rounded-r-none border-r border-primary-400/30"
+            >
+              {syncing ? (
+                <><Loader2 className="h-4 w-4 animate-spin" /> Sincronizando...</>
+              ) : (
+                <><RefreshCw className="h-4 w-4" /> Sincronizar Curseduca</>
+              )}
+            </Button>
+            <Button
+              onClick={() => setShowSyncMenu(!showSyncMenu)}
+              disabled={syncing}
+              className="rounded-l-none px-2"
+              title="Opções de sincronização"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          {showSyncMenu && (
+            <div className="absolute right-0 top-full mt-1 z-20 min-w-[220px] rounded-lg border border-neutral-700 bg-background-secondary shadow-xl shadow-black/30">
+              <button
+                className="w-full flex flex-col items-start px-4 py-3 text-left hover:bg-neutral-800/60 transition-colors"
+                onClick={() => handleSync(false)}
+              >
+                <span className="text-sm font-medium text-neutral-100">Todos os membros</span>
+                <span className="text-xs text-neutral-500 mt-0.5">Sincroniza ativos e inativos (~9.500)</span>
+              </button>
+              <div className="h-px bg-neutral-800" />
+              <button
+                className="w-full flex flex-col items-start px-4 py-3 text-left hover:bg-neutral-800/60 transition-colors"
+                onClick={() => handleSync(true)}
+              >
+                <span className="text-sm font-medium text-neutral-100">Apenas ativos</span>
+                <span className="text-xs text-neutral-500 mt-0.5">Remove inativos, traz só quem está ativo</span>
+              </button>
+            </div>
           )}
-        </Button>
+        </div>
       </div>
 
       {/* Sync result toast */}

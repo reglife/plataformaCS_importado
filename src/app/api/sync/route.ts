@@ -30,7 +30,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    console.log("[Sync] Starting full sync...");
+    // Support ?onlyActive=true to sync only active Curseduca members
+    const url = new URL(req.url);
+    const onlyActive = url.searchParams.get("onlyActive") === "true";
+
+    console.log(`[Sync] Starting full sync... onlyActive=${onlyActive}`);
 
     const results = {
       dedup: { merged: 0, removed: 0 },
@@ -52,7 +56,7 @@ export async function POST(req: NextRequest) {
     const processedEmails = new Set<string>();
 
     try {
-      for await (const batch of iterateAllMembers(100)) {
+      for await (const batch of iterateAllMembers(100, onlyActive)) {
         for (const member of batch) {
           results.curseduca.total++;
           try {
@@ -155,12 +159,26 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET() {
-  const studentCount = await prisma.student.count().catch(() => 0);
-  const enrollmentCount = await prisma.enrollment.count().catch(() => 0);
+  const [total, active, inactive, atRisk, enrollments, duplicateEmails] = await Promise.all([
+    prisma.student.count().catch(() => 0),
+    prisma.student.count({ where: { status: "ACTIVE" } }).catch(() => 0),
+    prisma.student.count({ where: { status: "INACTIVE" } }).catch(() => 0),
+    prisma.student.count({ where: { status: "AT_RISK" } }).catch(() => 0),
+    prisma.enrollment.count().catch(() => 0),
+    prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) as count FROM (
+        SELECT email FROM students GROUP BY email HAVING COUNT(*) > 1
+      ) dupes
+    `.then(r => Number(r[0]?.count || 0)).catch(() => 0),
+  ]);
 
   return NextResponse.json({
-    info: "Use POST para executar a sincronizacao",
-    stats: { students: studentCount, enrollments: enrollmentCount },
+    info: "Use POST para executar a sincronizacao. Use POST?onlyActive=true para sincronizar apenas membros ativos.",
+    students: { total, active, inactive, atRisk, duplicateEmails },
+    enrollments,
+    hint: duplicateEmails > 0
+      ? `Existem ${duplicateEmails} emails duplicados. Execute POST para remover.`
+      : "Nenhum email duplicado encontrado.",
     credentials: {
       CURSEDUCA_API_KEY: process.env.CURSEDUCA_API_KEY ? "configurado" : "NAO configurado",
       CURSEDUCA_ACCESS_TOKEN: process.env.CURSEDUCA_ACCESS_TOKEN ? "configurado" : "NAO configurado",

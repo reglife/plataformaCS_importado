@@ -159,11 +159,13 @@ export async function getMembers(params?: {
   limit?: number;
   offset?: number;
   search?: string;
+  situation?: "ACTIVE" | "INACTIVE";
 }): Promise<PaginatedResponse<CursEducaMember>> {
   const query = new URLSearchParams();
   query.set("limit", String(params?.limit || 100));
   query.set("offset", String(params?.offset || 0));
   if (params?.search) query.set("search", params.search);
+  if (params?.situation) query.set("situation", params.situation);
 
   return cursEducaFetch(getProfUrl(), `/members?${query.toString()}`);
 }
@@ -233,14 +235,20 @@ export function formatPhone(phone: CursEducaMember["phone"] | null | undefined):
 
 /**
  * Iterate all members with pagination
+ * @param batchSize - number of members per request
+ * @param onlyActive - if true, only fetch ACTIVE members (reduces count significantly)
  */
-export async function* iterateAllMembers(batchSize = 100) {
+export async function* iterateAllMembers(batchSize = 100, onlyActive = false) {
   let offset = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const response = await getMembers({ limit: batchSize, offset });
-    console.log(`[Curseduca] Members batch: offset=${offset}, got=${response.data?.length || 0}, total=${response.metadata?.totalCount || "?"}`);
+    const response = await getMembers({
+      limit: batchSize,
+      offset,
+      situation: onlyActive ? "ACTIVE" : undefined,
+    });
+    console.log(`[Curseduca] Members batch: offset=${offset}, got=${response.data?.length || 0}, total=${response.metadata?.totalCount || "?"}, filter=${onlyActive ? "ACTIVE" : "ALL"}`);
 
     if (!response.data || response.data.length === 0) {
       break;
