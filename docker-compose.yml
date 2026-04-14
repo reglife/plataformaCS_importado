@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: reglife_cs
+      POSTGRES_USER: reglife
+      POSTGRES_PASSWORD: reglife_cs_2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reglife -d reglife_cs"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://reglife:reglife_cs_2026@db:5432/reglife_cs?sslmode=disable"
+      CURSEDUCA_API_KEY: "${CURSEDUCA_API_KEY}"
+      CURSEDUCA_ACCESS_TOKEN: "${CURSEDUCA_ACCESS_TOKEN}"
+      CURSEDUCA_PROF_URL: "https://prof.curseduca.pro"
+      CURSEDUCA_CLAS_URL: "https://clas.curseduca.pro"
+      CLINT_API_TOKEN: "${CLINT_API_TOKEN}"
+      CLINT_API_URL: "https://api.clint.digital"
+      CLINT_CHANNEL_ACCOUNT_ID: "${CLINT_CHANNEL_ACCOUNT_ID}"
+      CLINT_WEBHOOK_SECRET: "${CLINT_WEBHOOK_SECRET}"
+      NEXTAUTH_SECRET: "${NEXTAUTH_SECRET:-reglife-cs-secret}"
+      NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3000}"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

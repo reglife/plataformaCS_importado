@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // URL is configured in prisma.config.ts for migrations
+  // and in src/lib/prisma.ts for the runtime client
+}
+
+// ==================== TEAM CS ====================
+
+model CsMember {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      CsRole   @default(CS)
+  avatarUrl String?
+  isActive  Boolean  @default(true)
+  maxStudents Int    @default(1000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  students      Student[]
+  tasks         Task[]
+  messages      Message[]
+  notes         StudentNote[]
+  notifications Notification[]
+
+  @@map("cs_members")
+}
+
+enum CsRole {
+  LEADER
+  CS
+}
+
+// ==================== STUDENTS ====================
+
+model Student {
+  id              String       @id @default(cuid())
+  name            String
+  email           String       @unique
+  phone           String?
+  document        String?
+
+  // External IDs
+  cursEducaId     String?      @unique @map("curseduca_id")
+  clintContactId  String?      @unique @map("clint_contact_id")
+
+  // CS Data
+  healthScore     Int          @default(50) // 0-100
+  status          StudentStatus @default(ACTIVE)
+  segment         StudentSegment @default(ONBOARDING)
+  enrollmentDate  DateTime?
+  lastAccessAt    DateTime?
+  progressPercent Float        @default(0)
+
+  // Relations
+  csMemberId      String?      @map("cs_member_id")
+  csMember        CsMember?    @relation(fields: [csMemberId], references: [id])
+
+  tags            StudentTag[]
+  notes           StudentNote[]
+  successCase     SuccessCase?
+  messages        Message[]
+  tasks           Task[]
+  touchpoints     Touchpoint[]
+  enrollments     Enrollment[]
+  notifications   Notification[]
+
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([csMemberId])
+  @@index([healthScore])
+  @@index([status])
+  @@map("students")
+}
+
+enum StudentStatus {
+  ACTIVE
+  AT_RISK
+  INACTIVE
+  CHURNED
+  GRADUATED
+}
+
+enum StudentSegment {
+  ONBOARDING
+  ADOPTING
+  ENGAGED
+  POWER_USER
+  AT_RISK
+}
+
+// ==================== ENROLLMENTS (Curseduca) ====================
+
+model Enrollment {
+  id              String   @id @default(cuid())
+  cursEducaEnrollId String? @unique @map("curseduca_enroll_id")
+  studentId       String   @map("student_id")
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  contentName     String
+  contentId       String?
+  progress        Float    @default(0)
+  situation       String?  // ACTIVE, EXPIRED, CANCELLED
+  enrolledAt      DateTime @default(now())
+  expiresAt       DateTime?
+
+  @@index([studentId])
+  @@map("enrollments")
+}
+
+// ==================== TAGS ====================
+
+model Tag {
+  id       String       @id @default(cuid())
+  name     String       @unique
+  color    String       @default("#6366f1")
+  students StudentTag[]
+
+  @@map("tags")
+}
+
+model StudentTag {
+  studentId String  @map("student_id")
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tagId     String  @map("tag_id")
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, tagId])
+  @@map("student_tags")
+}
+
+// ==================== NOTES ====================
+
+model StudentNote {
+  id         String   @id @default(cuid())
+  content    String
+  studentId  String   @map("student_id")
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  csMemberId String   @map("cs_member_id")
+  csMember   CsMember @relation(fields: [csMemberId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([studentId])
+  @@map("student_notes")
+}
+
+// ==================== SUCCESS CASES ====================
+
+model SuccessCase {
+  id          String            @id @default(cuid())
+  studentId   String            @unique @map("student_id")
+  student     Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  category    SuccessCategory
+  resultValue String?           // e.g., "R$ 10.000", "Primeiro cliente"
+  evidenceUrl String?
+  status      SuccessCaseStatus @default(DRAFT)
+  approvedAt  DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@map("success_cases")
+}
+
+enum SuccessCategory {
+  FIRST_SALE
+  REVENUE_MILESTONE
+  CAREER_CHANGE
+  CERTIFICATION
+  TESTIMONIAL
+  OTHER
+}
+
+enum SuccessCaseStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PUBLISHED
+}
+
+// ==================== TASKS ====================
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  type        TaskType
+  priority    TaskPriority @default(MEDIUM)
+  status      TaskStatus   @default(PENDING)
+  dueDate     DateTime?
+
+  csMemberId  String     @map("cs_member_id")
+  csMember    CsMember   @relation(fields: [csMemberId], references: [id])
+  studentId   String?    @map("student_id")
+  student     Student?   @relation(fields: [studentId], references: [id])
+
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([csMemberId, status])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+enum TaskType {
+  FOLLOW_UP
+  ONBOARDING_CALL
+  CHECK_IN
+  RECOVERY
+  SUCCESS_CASE
+  GENERAL
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// ==================== TOUCHPOINTS ====================
+
+model Touchpoint {
+  id        String         @id @default(cuid())
+  studentId String         @map("student_id")
+  student   Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  channel   TouchpointChannel
+  direction TouchpointDirection
+  summary   String?
+  createdAt DateTime       @default(now())
+
+  @@index([studentId])
+  @@map("touchpoints")
+}
+
+enum TouchpointChannel {
+  WHATSAPP
+  EMAIL
+  CALL
+  PLATFORM
+  MEETING
+}
+
+enum TouchpointDirection {
+  INBOUND
+  OUTBOUND
+}
+
+// ==================== MESSAGES (WhatsApp via Clint) ====================
+
+model Message {
+  id              String   @id @default(cuid())
+  clintChatId     String?  @map("clint_chat_id")
+  clintMessageId  String?  @map("clint_message_id")
+  studentId       String   @map("student_id")
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  csMemberId      String?  @map("cs_member_id")
+  csMember        CsMember? @relation(fields: [csMemberId], references: [id])
+  content         String
+  type            MessageType @default(TEXT)
+  direction       TouchpointDirection
+  sentAt          DateTime @default(now())
+
+  @@index([studentId])
+  @@index([clintChatId])
+  @@map("messages")
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  DOCUMENT
+  AUDIO
+  TEMPLATE
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id         String           @id @default(cuid())
+  csMemberId String           @map("cs_member_id")
+  csMember   CsMember         @relation(fields: [csMemberId], references: [id])
+  type       NotificationType
+  title      String
+  message    String
+  studentId  String?          @map("student_id")
+  student    Student?         @relation(fields: [studentId], references: [id])
+  readAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  @@index([csMemberId, readAt])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  HEALTH_ALERT
+  INCOMING_MESSAGE
+  TASK_ASSIGNED
+  SUCCESS_ALERT
+  SYSTEM
+}
