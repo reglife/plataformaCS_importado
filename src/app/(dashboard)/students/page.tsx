@@ -16,6 +16,8 @@ import {
   Phone,
   Mail,
   X,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 
 interface Student {
@@ -56,7 +58,31 @@ export default function StudentsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<string | null>(null);
   const perPage = 20;
+
+  async function handleSync() {
+    setSyncing(true);
+    setSyncResult(null);
+    try {
+      const res = await fetch("/api/sync", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSyncResult(`✅ ${data.message}`);
+        // Refresh student list
+        setPage(1);
+        setSearch("");
+        setStatusFilter("ALL");
+      } else {
+        setSyncResult(`❌ ${data.error || "Erro desconhecido"}: ${data.details || ""}`);
+      }
+    } catch (err) {
+      setSyncResult(`❌ Erro de conexão: ${String(err)}`);
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -89,8 +115,27 @@ export default function StudentsPage() {
           <h2 className="text-2xl font-bold text-neutral-50">Alunos</h2>
           <p className="text-neutral-500">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
         </div>
-        <Button>Sincronizar Curseduca</Button>
+        <Button onClick={handleSync} disabled={syncing}>
+          {syncing ? (
+            <><Loader2 className="h-4 w-4 animate-spin" /> Sincronizando...</>
+          ) : (
+            <><RefreshCw className="h-4 w-4" /> Sincronizar Curseduca</>
+          )}
+        </Button>
       </div>
+
+      {syncResult && (
+        <Card>
+          <CardContent className="p-4">
+            <p className={`text-sm ${syncResult.startsWith("✅") ? "text-success-600" : "text-destructive-500"}`}>
+              {syncResult}
+            </p>
+            <button className="text-xs text-neutral-500 mt-1 hover:text-neutral-300" onClick={() => setSyncResult(null)}>
+              Fechar
+            </button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filters */}
       <Card>
