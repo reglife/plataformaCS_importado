@@ -5,10 +5,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ProgressBar } from "@/components/ui/progress-bar";
+import { ProgressBar, CircularProgress } from "@/components/ui/progress-bar";
 import {
   Search,
-  Filter,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -18,6 +17,8 @@ import {
   X,
   Loader2,
   RefreshCw,
+  Users,
+  Calendar,
 } from "lucide-react";
 
 interface Student {
@@ -50,6 +51,18 @@ const segmentMap: Record<string, string> = {
   AT_RISK: "Em Risco",
 };
 
+function timeAgo(date: string | null) {
+  if (!date) return "Nunca";
+  const d = new Date(date);
+  const now = new Date();
+  const diff = Math.floor((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24));
+  if (diff === 0) return "Hoje";
+  if (diff === 1) return "Ontem";
+  if (diff < 7) return `${diff} dias`;
+  if (diff < 30) return `${Math.floor(diff / 7)} sem`;
+  return `${Math.floor(diff / 30)}m atras`;
+}
+
 export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -59,7 +72,7 @@ export default function StudentsPage() {
   const [loading, setLoading] = useState(true);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<string | null>(null);
+  const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const perPage = 20;
 
   async function handleSync() {
@@ -69,16 +82,15 @@ export default function StudentsPage() {
       const res = await fetch("/api/sync", { method: "POST" });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSyncResult(`✅ ${data.message}`);
-        // Refresh student list
+        setSyncResult({ ok: true, msg: data.message });
         setPage(1);
         setSearch("");
         setStatusFilter("ALL");
       } else {
-        setSyncResult(`❌ ${data.error || "Erro desconhecido"}: ${data.details || ""}`);
+        setSyncResult({ ok: false, msg: `${data.error || "Erro"}: ${data.details || ""}` });
       }
     } catch (err) {
-      setSyncResult(`❌ Erro de conexão: ${String(err)}`);
+      setSyncResult({ ok: false, msg: `Erro de conexao: ${String(err)}` });
     } finally {
       setSyncing(false);
     }
@@ -104,18 +116,19 @@ export default function StudentsPage() {
         setTotal(0);
       })
       .finally(() => setLoading(false));
-  }, [page, search, statusFilter]);
+  }, [page, search, statusFilter, syncing]);
 
   const totalPages = Math.ceil(total / perPage);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Page header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-neutral-50">Alunos</h2>
-          <p className="text-neutral-500">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
+          <h1 className="text-xl font-bold text-neutral-50">Alunos</h1>
+          <p className="text-sm text-neutral-500 mt-0.5">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
         </div>
-        <Button onClick={handleSync} disabled={syncing}>
+        <Button onClick={handleSync} disabled={syncing} className="gap-2">
           {syncing ? (
             <><Loader2 className="h-4 w-4 animate-spin" /> Sincronizando...</>
           ) : (
@@ -124,199 +137,227 @@ export default function StudentsPage() {
         </Button>
       </div>
 
+      {/* Sync result toast */}
       {syncResult && (
-        <Card>
-          <CardContent className="p-4">
-            <p className={`text-sm ${syncResult.startsWith("✅") ? "text-success-600" : "text-destructive-500"}`}>
-              {syncResult}
-            </p>
-            <button className="text-xs text-neutral-500 mt-1 hover:text-neutral-300" onClick={() => setSyncResult(null)}>
-              Fechar
-            </button>
-          </CardContent>
-        </Card>
+        <div className={`flex items-center gap-3 rounded-lg border px-4 py-2.5 text-xs ${
+          syncResult.ok
+            ? "bg-success-50 border-success-300/20 text-success-500"
+            : "bg-destructive-50 border-destructive-300/20 text-destructive-500"
+        }`}>
+          <span className="flex-1">{syncResult.msg}</span>
+          <button onClick={() => setSyncResult(null)} className="text-neutral-500 hover:text-neutral-300">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
-              <Input
-                placeholder="Buscar por nome, email ou telefone..."
-                className="pl-10"
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Filter className="h-4 w-4 text-neutral-500" />
-              {["ALL", "ACTIVE", "AT_RISK", "INACTIVE", "CHURNED"].map((s) => (
-                <Button
-                  key={s}
-                  variant={statusFilter === s ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => { setStatusFilter(s); setPage(1); }}
-                >
-                  {s === "ALL" ? "Todos" : statusMap[s]?.label || s}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex items-center gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
+          <Input
+            placeholder="Buscar por nome, email ou telefone..."
+            className="pl-9 h-8 text-xs"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          {["ALL", "ACTIVE", "AT_RISK", "INACTIVE", "CHURNED"].map((s) => (
+            <Button
+              key={s}
+              variant={statusFilter === s ? "default" : "ghost"}
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => { setStatusFilter(s); setPage(1); }}
+            >
+              {s === "ALL" ? "Todos" : statusMap[s]?.label || s}
+            </Button>
+          ))}
+        </div>
+      </div>
 
       {/* Student Table */}
       <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-neutral-800 bg-neutral-900">
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Aluno</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Status</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Segmento</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Health Score</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Progresso</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">CSM</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Acoes</th>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-neutral-800/60">
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Aluno</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Status</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Segmento</th>
+                <th className="px-4 py-3 text-center text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Health</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Progresso</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">CSM</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Acesso</th>
+                <th className="px-4 py-3 text-right text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Acoes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-800/40">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-16 text-center">
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="h-6 w-6 rounded-full border-2 border-primary-500 border-t-transparent animate-spin" />
+                      <p className="text-xs text-neutral-500">Carregando alunos...</p>
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-800">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-neutral-500">
-                      Carregando...
+              ) : students.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-16 text-center">
+                    <div className="flex flex-col items-center gap-2">
+                      <Users className="h-10 w-10 text-neutral-700" />
+                      <p className="text-sm text-neutral-400">Nenhum aluno encontrado</p>
+                      <p className="text-xs text-neutral-600">Sincronize com a Curseduca para importar</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                students.map((student) => (
+                  <tr key={student.id} className="group transition-colors hover:bg-neutral-800/20">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-xs font-semibold text-neutral-300 ring-1 ring-neutral-700/50">
+                          {student.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-neutral-100 truncate">{student.name}</p>
+                          <p className="text-[11px] text-neutral-500 truncate">{student.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={statusMap[student.status]?.variant || "secondary"} dot>
+                        {statusMap[student.status]?.label || student.status}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="text-xs text-neutral-400">{segmentMap[student.segment] || student.segment}</span>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <CircularProgress value={student.healthScore} size={36} strokeWidth={3} />
+                    </td>
+                    <td className="px-4 py-3 w-36">
+                      <ProgressBar value={student.progressPercent} size="sm" />
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="text-xs text-neutral-400">{student.csMember?.name || "—"}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="text-[11px] text-neutral-500">{timeAgo(student.lastAccessAt)}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Button variant="ghost" size="icon" className="h-7 w-7" title="Ver detalhes"
+                          onClick={() => setSelectedStudent(student)}>
+                          <Eye className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" title="Enviar WhatsApp">
+                          <MessageCircle className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
-                ) : students.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-neutral-500">
-                      Nenhum aluno encontrado. Sincronize com a Curseduca para importar.
-                    </td>
-                  </tr>
-                ) : (
-                  students.map((student) => (
-                    <tr key={student.id} className="hover:bg-neutral-900/50 transition-colors">
-                      <td className="px-4 py-3">
-                        <div>
-                          <p className="font-medium text-neutral-100">{student.name}</p>
-                          <p className="text-sm text-neutral-500">{student.email}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant={statusMap[student.status]?.variant || "secondary"}>
-                          {statusMap[student.status]?.label || student.status}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-neutral-400">
-                        {segmentMap[student.segment] || student.segment}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`text-sm font-semibold ${
-                          student.healthScore >= 80 ? "text-success-600" :
-                          student.healthScore >= 60 ? "text-primary-500" :
-                          student.healthScore >= 40 ? "text-primary-700" : "text-destructive-500"
-                        }`}>
-                          {student.healthScore}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 w-40">
-                        <ProgressBar value={student.progressPercent} />
-                      </td>
-                      <td className="px-4 py-3 text-sm text-neutral-400">
-                        {student.csMember?.name || "Sem CSM"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="icon" title="Ver detalhes"
-                            onClick={() => setSelectedStudent(student)}>
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" title="Enviar WhatsApp">
-                            <MessageCircle className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-neutral-800 px-4 py-3">
-              <p className="text-sm text-neutral-500">
-                Mostrando {((page - 1) * perPage) + 1} a {Math.min(page * perPage, total)} de {total}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => setPage(p => p - 1)} disabled={page <= 1}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="text-sm text-neutral-400">Pagina {page} de {totalPages}</span>
-                <Button variant="outline" size="sm" onClick={() => setPage(p => p + 1)} disabled={page >= totalPages}>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-neutral-800/60 px-4 py-3">
+            <p className="text-[11px] text-neutral-500">
+              {((page - 1) * perPage) + 1}–{Math.min(page * perPage, total)} de {total.toLocaleString("pt-BR")}
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setPage(p => p - 1)} disabled={page <= 1}>
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <span className="text-[11px] text-neutral-400 min-w-[80px] text-center">{page} / {totalPages}</span>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setPage(p => p + 1)} disabled={page >= totalPages}>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
             </div>
-          )}
-        </CardContent>
+          </div>
+        )}
       </Card>
 
       {/* Student Detail Modal */}
       {selectedStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={() => setSelectedStudent(null)}>
-          <div className="bg-background-secondary border border-neutral-800 rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto m-4" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6 border-b border-neutral-800">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xl font-bold text-neutral-50">{selectedStudent.name}</h3>
-                  <p className="text-neutral-500">{selectedStudent.email}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setSelectedStudent(null)}>
+          <div
+            className="bg-background-secondary border border-neutral-800/60 rounded-2xl shadow-2xl shadow-black/40 w-full max-w-lg max-h-[85vh] overflow-y-auto m-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal header */}
+            <div className="px-6 py-5 border-b border-neutral-800/60">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-500/10 text-sm font-bold text-primary-500 ring-1 ring-primary-500/20">
+                    {selectedStudent.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-neutral-50">{selectedStudent.name}</h3>
+                    <p className="text-xs text-neutral-500">{selectedStudent.email}</p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant={statusMap[selectedStudent.status]?.variant || "secondary"}>
-                    {statusMap[selectedStudent.status]?.label || selectedStudent.status}
-                  </Badge>
-                  <Button variant="ghost" size="icon" onClick={() => setSelectedStudent(null)}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
+                <Button variant="ghost" size="icon" className="h-8 w-8 -mt-1 -mr-1" onClick={() => setSelectedStudent(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
               </div>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-lg">
-                  <p className="text-sm text-neutral-500">Health Score</p>
-                  <p className={`text-3xl font-bold mt-1 ${
-                    selectedStudent.healthScore >= 80 ? "text-success-600" :
-                    selectedStudent.healthScore >= 60 ? "text-primary-500" : "text-destructive-500"
-                  }`}>{selectedStudent.healthScore}</p>
+
+            {/* Modal body */}
+            <div className="px-6 py-5 space-y-5">
+              {/* Status row */}
+              <div className="flex items-center gap-2">
+                <Badge variant={statusMap[selectedStudent.status]?.variant || "secondary"} dot>
+                  {statusMap[selectedStudent.status]?.label || selectedStudent.status}
+                </Badge>
+                <Badge variant="secondary">{segmentMap[selectedStudent.segment]}</Badge>
+                {selectedStudent.lastAccessAt && (
+                  <span className="flex items-center gap-1 text-[11px] text-neutral-500 ml-auto">
+                    <Calendar className="h-3 w-3" />
+                    {timeAgo(selectedStudent.lastAccessAt)}
+                  </span>
+                )}
+              </div>
+
+              {/* Stats grid */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
+                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Health Score</p>
+                  <div className="mt-2 flex items-end gap-2">
+                    <CircularProgress value={selectedStudent.healthScore} size={48} strokeWidth={4} />
+                  </div>
                 </div>
-                <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-lg">
-                  <p className="text-sm text-neutral-500">Progresso</p>
-                  <p className="text-3xl font-bold mt-1 text-primary-500">{Math.round(selectedStudent.progressPercent)}%</p>
+                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
+                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Progresso</p>
+                  <p className="text-2xl font-bold mt-2 text-primary-500">{Math.round(selectedStudent.progressPercent)}%</p>
+                  <ProgressBar value={selectedStudent.progressPercent} showLabel={false} size="sm" className="mt-2" />
                 </div>
-                <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-lg">
-                  <p className="text-sm text-neutral-500">Segmento</p>
-                  <p className="text-lg font-semibold mt-1 text-neutral-200">{segmentMap[selectedStudent.segment]}</p>
+                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
+                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Segmento</p>
+                  <p className="text-sm font-semibold mt-2 text-neutral-200">{segmentMap[selectedStudent.segment]}</p>
                 </div>
-                <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-lg">
-                  <p className="text-sm text-neutral-500">CSM Responsavel</p>
-                  <p className="text-lg font-semibold mt-1 text-neutral-200">{selectedStudent.csMember?.name || "Nao atribuido"}</p>
+                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
+                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">CSM</p>
+                  <p className="text-sm font-semibold mt-2 text-neutral-200">{selectedStudent.csMember?.name || "Nao atribuido"}</p>
                 </div>
               </div>
+
+              {/* Action buttons */}
               {selectedStudent.phone && (
                 <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1">
-                    <Phone className="h-4 w-4" /> Ligar
+                  <Button variant="outline" size="sm" className="flex-1 text-xs">
+                    <Phone className="h-3.5 w-3.5" /> Ligar
                   </Button>
-                  <Button className="flex-1">
-                    <MessageCircle className="h-4 w-4" /> WhatsApp
+                  <Button size="sm" className="flex-1 text-xs">
+                    <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
                   </Button>
-                  <Button variant="outline" className="flex-1">
-                    <Mail className="h-4 w-4" /> Email
+                  <Button variant="outline" size="sm" className="flex-1 text-xs">
+                    <Mail className="h-3.5 w-3.5" /> Email
                   </Button>
                 </div>
               )}

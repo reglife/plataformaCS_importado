@@ -12,6 +12,7 @@ import {
   ClipboardList,
   BarChart3,
   Bell,
+  Zap,
 } from "lucide-react";
 
 const navItems = [
@@ -29,14 +30,26 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="fixed left-0 top-0 z-40 h-screen w-64 border-r border-neutral-800 bg-background-secondary">
-      <div className="flex h-16 items-center border-b border-neutral-800 px-6">
-        <span className="text-xl font-bold text-primary-500">reg</span>
-        <span className="text-xl font-bold text-neutral-100">.life</span>
-        <span className="ml-2 text-xs font-medium text-neutral-500 bg-neutral-800 px-2 py-0.5 rounded">CS</span>
+    <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-neutral-800/60 bg-background-secondary">
+      {/* Logo */}
+      <div className="flex h-16 items-center gap-2 border-b border-neutral-800/60 px-5">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-500">
+          <Zap className="h-4 w-4 text-neutral-900" />
+        </div>
+        <div className="flex items-baseline gap-0.5">
+          <span className="text-lg font-bold text-neutral-50">reg</span>
+          <span className="text-lg font-bold text-primary-500">.life</span>
+        </div>
+        <span className="ml-1 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+          CS
+        </span>
       </div>
 
-      <nav className="flex flex-col gap-1 p-4">
+      {/* Navigation */}
+      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
+        <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-neutral-500">
+          Menu
+        </p>
         {navItems.map((item) => {
           const isActive = pathname === item.href ||
             (item.href !== "/" && pathname.startsWith(item.href));
@@ -46,23 +59,37 @@ export function Sidebar() {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "group flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-all duration-150",
                 isActive
-                  ? "bg-primary-50 text-primary-500 border border-primary-300/20"
-                  : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+                  ? "bg-primary-500/10 text-primary-500"
+                  : "text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
               )}
             >
-              <item.icon className="h-5 w-5" />
+              <item.icon className={cn(
+                "h-[18px] w-[18px] transition-colors",
+                isActive ? "text-primary-500" : "text-neutral-500 group-hover:text-neutral-300"
+              )} />
               {item.label}
+              {isActive && (
+                <div className="ml-auto h-1.5 w-1.5 rounded-full bg-primary-500" />
+              )}
             </Link>
           );
         })}
       </nav>
 
-      <div className="absolute bottom-4 left-4 right-4">
-        <div className="rounded-lg bg-neutral-900 border border-neutral-800 p-4">
-          <p className="text-xs font-medium text-primary-500">Comunidade RegLife</p>
-          <p className="mt-1 text-xs text-neutral-500">3.000+ alunos ativos</p>
+      {/* Footer card */}
+      <div className="p-3">
+        <div className="rounded-xl bg-gradient-to-br from-primary-100 to-neutral-900 border border-neutral-800/60 p-4">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-500/20">
+              <Users className="h-3.5 w-3.5 text-primary-500" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-neutral-200">Comunidade RegLife</p>
+              <p className="text-[10px] text-neutral-500">9.500+ membros</p>
+            </div>
+          </div>
         </div>
       </div>
     </aside>

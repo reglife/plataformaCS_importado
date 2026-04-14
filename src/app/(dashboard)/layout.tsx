@@ -9,9 +9,9 @@ export default function DashboardLayout({
   return (
     <div className="min-h-screen bg-background">
       <Sidebar />
-      <div className="ml-64">
+      <div className="ml-64 flex flex-col min-h-screen">
         <Header />
-        <main className="p-6">{children}</main>
+        <main className="flex-1 px-6 py-5">{children}</main>
       </div>
     </div>
   );
