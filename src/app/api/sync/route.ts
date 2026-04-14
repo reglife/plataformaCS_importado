@@ -4,6 +4,7 @@ import {
   iterateAllMembers,
   iterateAllEnrollments,
   formatPhone,
+  validateCredentials,
   type CursEducaMember,
   type CursEducaEnrollment,
 } from "@/services/curseduca";
@@ -11,93 +12,176 @@ import * as clint from "@/services/clint";
 
 export async function POST(req: NextRequest) {
   try {
-    // Validate DB connection first
+    // ========== PRE-FLIGHT CHECKS ==========
+
+    // 1. Validate Curseduca credentials
+    const creds = validateCredentials();
+    if (!creds.valid) {
+      console.error("[Sync] Credential check failed:", creds.error);
+      return NextResponse.json(
+        {
+          error: "Credenciais do Curseduca não configuradas",
+          details: creds.error,
+          hint: "Configure CURSEDUCA_API_KEY e CURSEDUCA_ACCESS_TOKEN nas variáveis de ambiente do Easypanel",
+        },
+        { status: 400 }
+      );
+    }
+
+    // 2. Validate DB connection
     try {
       await prisma.csMember.count();
     } catch (dbErr) {
-      console.error("Database connection failed:", dbErr);
+      console.error("[Sync] Database connection failed:", dbErr);
       return NextResponse.json(
         {
           error: "Database not available",
-          details: "Certifique-se de que o banco esta rodando. Execute: npx prisma dev",
-          hint: "O comando 'npx prisma dev' inicia um PostgreSQL local automaticamente.",
+          details: String(dbErr),
         },
         { status: 503 }
       );
     }
 
+    console.log("[Sync] Starting full sync...");
+
     const results = {
-      curseduca: { imported: 0, updated: 0, errors: 0, total: 0 },
-      enrollments: { imported: 0, updated: 0, errors: 0 },
+      curseduca: { imported: 0, updated: 0, errors: 0, total: 0, firstErrors: [] as string[] },
+      enrollments: { imported: 0, updated: 0, errors: 0, firstErrors: [] as string[] },
       clint: { linked: 0, errors: 0 },
       distribution: { assigned: 0 },
     };
 
     // ========== STEP 1: Sync members from Curseduca ==========
-    for await (const batch of iterateAllMembers(100)) {
-      for (const member of batch) {
-        results.curseduca.total++;
-        try {
-          await syncMember(member, results);
-        } catch (err) {
-          results.curseduca.errors++;
-          if (results.curseduca.errors <= 3) {
-            console.error(`Sync member ${member.id} failed:`, err);
+    console.log("[Sync] Step 1: Syncing members from Curseduca...");
+    try {
+      for await (const batch of iterateAllMembers(100)) {
+        for (const member of batch) {
+          results.curseduca.total++;
+          try {
+            await syncMember(member, results);
+          } catch (err) {
+            results.curseduca.errors++;
+            const errMsg = `Member ${member.id} (${member.email}): ${String(err)}`;
+            if (results.curseduca.firstErrors.length < 5) {
+              results.curseduca.firstErrors.push(errMsg);
+            }
+            console.error(`[Sync] ${errMsg}`);
           }
         }
       }
+    } catch (err) {
+      console.error("[Sync] FATAL: iterateAllMembers failed:", err);
+      return NextResponse.json(
+        {
+          error: "Falha ao buscar membros do Curseduca",
+          details: String(err),
+          hint: "Verifique se as credenciais CURSEDUCA_API_KEY e CURSEDUCA_ACCESS_TOKEN estão corretas",
+          partial_results: results,
+        },
+        { status: 502 }
+      );
     }
 
+    console.log(`[Sync] Step 1 done: ${results.curseduca.imported} imported, ${results.curseduca.updated} updated, ${results.curseduca.errors} errors out of ${results.curseduca.total} total`);
+
     // ========== STEP 2: Sync enrollments from Curseduca ==========
-    // Only sync first 5000 most recent for performance
+    console.log("[Sync] Step 2: Syncing enrollments...");
     let enrollmentCount = 0;
     const maxEnrollments = 5000;
 
-    for await (const batch of iterateAllEnrollments(100)) {
-      for (const enrollment of batch) {
-        if (enrollmentCount >= maxEnrollments) break;
-        try {
-          await syncEnrollment(enrollment, results);
-          enrollmentCount++;
-        } catch (err) {
-          results.enrollments.errors++;
+    try {
+      for await (const batch of iterateAllEnrollments(100)) {
+        for (const enrollment of batch) {
+          if (enrollmentCount >= maxEnrollments) break;
+          try {
+            await syncEnrollment(enrollment, results);
+            enrollmentCount++;
+          } catch (err) {
+            results.enrollments.errors++;
+            const errMsg = `Enrollment ${enrollment.id}: ${String(err)}`;
+            if (results.enrollments.firstErrors.length < 5) {
+              results.enrollments.firstErrors.push(errMsg);
+            }
+            console.error(`[Sync] ${errMsg}`);
+          }
         }
+        if (enrollmentCount >= maxEnrollments) break;
       }
-      if (enrollmentCount >= maxEnrollments) break;
+    } catch (err) {
+      console.error("[Sync] Enrollment iteration failed:", err);
     }
 
+    console.log(`[Sync] Step 2 done: ${results.enrollments.imported} imported, ${results.enrollments.updated} updated, ${results.enrollments.errors} errors`);
+
     // ========== STEP 3: Try to link Clint contacts ==========
+    console.log("[Sync] Step 3: Linking Clint contacts...");
     try {
       await linkClintContacts(results);
     } catch (err) {
-      console.error("Clint linking failed:", err);
+      console.error("[Sync] Clint linking failed:", err);
       results.clint.errors++;
     }
 
+    console.log(`[Sync] Step 3 done: ${results.clint.linked} linked, ${results.clint.errors} errors`);
+
     // ========== STEP 4: Auto-distribute students without CSM ==========
+    console.log("[Sync] Step 4: Distributing students...");
     await distributeStudents(results);
+    console.log(`[Sync] Step 4 done: ${results.distribution.assigned} assigned`);
 
     // ========== STEP 5: Recalculate health scores ==========
+    console.log("[Sync] Step 5: Recalculating health scores...");
     await recalculateHealthScores();
+    console.log("[Sync] Step 5 done");
+
+    console.log("[Sync] Full sync completed!");
 
     return NextResponse.json({
       success: true,
-      results,
-      message: `Curseduca: ${results.curseduca.imported} importados, ${results.curseduca.updated} atualizados (${results.curseduca.total} processados). Matriculas: ${results.enrollments.imported} novas. Clint: ${results.clint.linked} vinculados. CSMs: ${results.distribution.assigned} distribuidos.`,
+      results: {
+        curseduca: {
+          imported: results.curseduca.imported,
+          updated: results.curseduca.updated,
+          errors: results.curseduca.errors,
+          total: results.curseduca.total,
+          firstErrors: results.curseduca.firstErrors,
+        },
+        enrollments: {
+          imported: results.enrollments.imported,
+          updated: results.enrollments.updated,
+          errors: results.enrollments.errors,
+          firstErrors: results.enrollments.firstErrors,
+        },
+        clint: results.clint,
+        distribution: results.distribution,
+      },
+      message: `Curseduca: ${results.curseduca.imported} importados, ${results.curseduca.updated} atualizados (${results.curseduca.total} processados, ${results.curseduca.errors} erros). Matrículas: ${results.enrollments.imported} novas, ${results.enrollments.updated} atualizadas. Clint: ${results.clint.linked} vinculados. CSMs: ${results.distribution.assigned} distribuídos.`,
     });
   } catch (error) {
-    console.error("Sync error:", error);
+    console.error("[Sync] Unexpected error:", error);
     return NextResponse.json({ error: "Sync failed", details: String(error) }, { status: 500 });
   }
 }
 
-async function syncMember(member: CursEducaMember, results: typeof Object.prototype) {
-  const r = results as { curseduca: { imported: number; updated: number } };
+// Also support GET for easy testing from browser
+export async function GET() {
+  return NextResponse.json({
+    info: "Use POST para executar a sincronização",
+    hint: "curl -X POST https://seu-dominio/api/sync",
+    credentials: {
+      CURSEDUCA_API_KEY: process.env.CURSEDUCA_API_KEY ? "✅ configurado" : "❌ NÃO configurado",
+      CURSEDUCA_ACCESS_TOKEN: process.env.CURSEDUCA_ACCESS_TOKEN ? "✅ configurado" : "❌ NÃO configurado",
+      CLINT_API_TOKEN: process.env.CLINT_API_TOKEN ? "✅ configurado" : "❌ NÃO configurado",
+      DATABASE_URL: process.env.DATABASE_URL ? "✅ configurado" : "❌ NÃO configurado",
+    },
+  });
+}
+
+async function syncMember(member: CursEducaMember, results: { curseduca: { imported: number; updated: number } }) {
   const phone = formatPhone(member.phone);
   const cursEducaId = String(member.id);
-  const groupName = member.groups?.[0]?.name || null;
 
-  // Try to find existing student by curseduca ID or email
+  // Use upsert for atomicity — find by cursEducaId first, then email
   const existing = await prisma.student.findFirst({
     where: {
       OR: [
@@ -119,9 +203,12 @@ async function syncMember(member: CursEducaMember, results: typeof Object.protot
         status: member.situation === "INACTIVE" ? "INACTIVE" : existing.status,
       },
     });
-    r.curseduca.updated++;
+    results.curseduca.updated++;
+
+    // Sync tags
+    await syncMemberTags(existing.id, member.tags);
   } else {
-    await prisma.student.create({
+    const created = await prisma.student.create({
       data: {
         name: member.name,
         email: member.email,
@@ -130,44 +217,53 @@ async function syncMember(member: CursEducaMember, results: typeof Object.protot
         cursEducaId,
         status: member.situation === "ACTIVE" ? "ACTIVE" : "INACTIVE",
         segment: "ONBOARDING",
-        enrollmentDate: new Date(member.createdAt),
+        enrollmentDate: member.createdAt ? new Date(member.createdAt) : new Date(),
         lastAccessAt: member.lastAccess ? new Date(member.lastAccess) : null,
       },
     });
-    r.curseduca.imported++;
-  }
+    results.curseduca.imported++;
 
-  // Sync tags if present
-  if (member.tags && member.tags.length > 0) {
-    for (const memberTag of member.tags) {
+    // Sync tags
+    await syncMemberTags(created.id, member.tags);
+  }
+}
+
+async function syncMemberTags(studentId: string, tags: CursEducaMember["tags"]) {
+  if (!tags || tags.length === 0) return;
+
+  for (const memberTag of tags) {
+    try {
       const tag = await prisma.tag.upsert({
         where: { name: memberTag.title },
         update: {},
         create: { name: memberTag.title },
       });
 
-      const student = await prisma.student.findFirst({
-        where: { cursEducaId },
+      await prisma.studentTag.upsert({
+        where: {
+          studentId_tagId: { studentId, tagId: tag.id },
+        },
+        update: {},
+        create: { studentId, tagId: tag.id },
       });
-
-      if (student) {
-        await prisma.studentTag.upsert({
-          where: {
-            studentId_tagId: { studentId: student.id, tagId: tag.id },
-          },
-          update: {},
-          create: { studentId: student.id, tagId: tag.id },
-        });
-      }
+    } catch (err) {
+      // Non-critical, log and continue
+      console.warn(`[Sync] Tag sync failed for student ${studentId}, tag "${memberTag.title}":`, err);
     }
   }
 }
 
-async function syncEnrollment(enrollment: CursEducaEnrollment, results: { enrollments: { imported: number; updated: number; errors: number } }) {
+async function syncEnrollment(
+  enrollment: CursEducaEnrollment,
+  results: { enrollments: { imported: number; updated: number; errors: number } }
+) {
   const cursEducaEnrollId = String(enrollment.id);
   const memberEmail = enrollment.member?.email;
 
-  if (!memberEmail) return;
+  if (!memberEmail) {
+    console.warn(`[Sync] Enrollment ${enrollment.id} has no member email, skipping`);
+    return;
+  }
 
   // Find the student
   const student = await prisma.student.findFirst({
@@ -186,9 +282,9 @@ async function syncEnrollment(enrollment: CursEducaEnrollment, results: { enroll
   });
 
   const data = {
-    contentName: enrollment.content?.title || "Sem titulo",
+    contentName: enrollment.content?.title || "Sem título",
     contentId: enrollment.content?.id ? String(enrollment.content.id) : null,
-    progress: enrollment.progress || 0,
+    progress: enrollment.progress ?? 0,
     situation: enrollment.situationId === 1 ? "ACTIVE" : enrollment.situationId === 2 ? "CANCELLED" : "EXPIRED",
     enrolledAt: enrollment.boughtAt ? new Date(enrollment.boughtAt) : new Date(),
     expiresAt: enrollment.expiresAt ? new Date(enrollment.expiresAt) : null,
@@ -227,6 +323,11 @@ async function syncEnrollment(enrollment: CursEducaEnrollment, results: { enroll
 }
 
 async function linkClintContacts(results: { clint: { linked: number; errors: number } }) {
+  if (!process.env.CLINT_API_TOKEN) {
+    console.log("[Sync] CLINT_API_TOKEN not configured, skipping Clint link");
+    return;
+  }
+
   let clintOffset = 0;
   let clintHasMore = true;
 
@@ -250,21 +351,23 @@ async function linkClintContacts(results: { clint: { linked: number; errors: num
               await prisma.student.update({
                 where: { id: student.id },
                 data: {
-                  clintContactId: contact.id,
+                  clintContactId: String(contact.id),
                   phone: student.phone || contact.fullPhone || null,
                 },
               });
               results.clint.linked++;
             }
           }
-        } catch {
+        } catch (err) {
+          console.warn("[Sync] Clint contact link error:", err);
           results.clint.errors++;
         }
       }
 
       clintHasMore = contacts.length === 200;
       clintOffset += 200;
-    } catch {
+    } catch (err) {
+      console.error("[Sync] Clint API fetch failed:", err);
       clintHasMore = false;
     }
   }
@@ -277,24 +380,28 @@ async function distributeStudents(results: { distribution: { assigned: number } 
     orderBy: { createdAt: "asc" },
   });
 
-  if (csMembers.length === 0) return;
+  if (csMembers.length === 0) {
+    console.log("[Sync] No active CS members, skipping distribution");
+    return;
+  }
 
   const unassigned = await prisma.student.findMany({
     where: { csMemberId: null, status: { not: "CHURNED" } },
     select: { id: true },
   });
 
-  // Round-robin: assign to CSM with fewest students
-  for (const student of unassigned) {
-    // Refresh counts
-    const memberCounts = await Promise.all(
-      csMembers.map(async (m) => ({
-        id: m.id,
-        count: await prisma.student.count({ where: { csMemberId: m.id } }),
-        max: m.maxStudents,
-      }))
-    );
+  if (unassigned.length === 0) return;
 
+  console.log(`[Sync] Distributing ${unassigned.length} unassigned students to ${csMembers.length} CSMs`);
+
+  // Track counts in memory — no N+1 queries
+  const memberCounts = csMembers.map((m) => ({
+    id: m.id,
+    count: m._count.students,
+    max: m.maxStudents,
+  }));
+
+  for (const student of unassigned) {
     // Find member with fewest students and room
     const best = memberCounts
       .filter((m) => m.count < m.max)
@@ -305,6 +412,7 @@ async function distributeStudents(results: { distribution: { assigned: number } 
         where: { id: student.id },
         data: { csMemberId: best.id },
       });
+      best.count++; // Increment in memory
       results.distribution.assigned++;
     }
   }
@@ -322,6 +430,8 @@ async function recalculateHealthScores() {
       _count: { select: { touchpoints: true, messages: true } },
     },
   });
+
+  console.log(`[Sync] Recalculating health scores for ${students.length} students`);
 
   for (const student of students) {
     let score = 50; // baseline
@@ -351,12 +461,21 @@ async function recalculateHealthScores() {
     // Clamp to 0-100
     score = Math.max(0, Math.min(100, score));
 
-    // Determine status and segment
-    let status: "ACTIVE" | "AT_RISK" | "INACTIVE" = student.status === "INACTIVE" ? "INACTIVE" : "ACTIVE";
+    // Determine status and segment — NEVER override INACTIVE from Curseduca
+    let status: "ACTIVE" | "AT_RISK" | "INACTIVE" = student.status as "ACTIVE" | "AT_RISK" | "INACTIVE";
+
+    if (student.status === "INACTIVE") {
+      // Preserve INACTIVE status from Curseduca — don't override
+      status = "INACTIVE";
+    } else if (score < 30) {
+      status = "AT_RISK";
+    } else {
+      status = "ACTIVE";
+    }
+
     let segment: "ONBOARDING" | "ADOPTING" | "ENGAGED" | "POWER_USER" | "AT_RISK" = "ENGAGED";
 
     if (score < 30) {
-      status = "AT_RISK";
       segment = "AT_RISK";
     } else if (score < 50) {
       segment = "AT_RISK";

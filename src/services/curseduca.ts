@@ -12,21 +12,52 @@
  *   - 61,935 enrollments
  */
 
-const PROF_URL = process.env.CURSEDUCA_PROF_URL || "https://prof.curseduca.pro";
-const CLAS_URL = process.env.CURSEDUCA_CLAS_URL || "https://clas.curseduca.pro";
-const API_KEY = process.env.CURSEDUCA_API_KEY || "";
-const ACCESS_TOKEN = process.env.CURSEDUCA_ACCESS_TOKEN || "";
+// Read env vars lazily via functions so they always pick up runtime values
+function getProfUrl() {
+  return process.env.CURSEDUCA_PROF_URL || "https://prof.curseduca.pro";
+}
+function getClasUrl() {
+  return process.env.CURSEDUCA_CLAS_URL || "https://clas.curseduca.pro";
+}
+function getApiKey() {
+  return process.env.CURSEDUCA_API_KEY || "";
+}
+function getAccessToken() {
+  return process.env.CURSEDUCA_ACCESS_TOKEN || "";
+}
 
 function getHeaders(): Record<string, string> {
   return {
-    "api_key": API_KEY,
-    "Authorization": `Bearer ${ACCESS_TOKEN}`,
+    "api_key": getApiKey(),
+    "Authorization": `Bearer ${getAccessToken()}`,
     "Content-Type": "application/json",
   };
 }
 
+/**
+ * Validate that Curseduca credentials are configured
+ */
+export function validateCredentials(): { valid: boolean; error?: string } {
+  const apiKey = getApiKey();
+  const token = getAccessToken();
+
+  if (!apiKey && !token) {
+    return { valid: false, error: "CURSEDUCA_API_KEY e CURSEDUCA_ACCESS_TOKEN não estão configurados" };
+  }
+  if (!apiKey) {
+    return { valid: false, error: "CURSEDUCA_API_KEY não está configurado" };
+  }
+  if (!token) {
+    return { valid: false, error: "CURSEDUCA_ACCESS_TOKEN não está configurado" };
+  }
+  return { valid: true };
+}
+
 async function cursEducaFetch(baseUrl: string, path: string, options?: RequestInit) {
-  const res = await fetch(`${baseUrl}${path}`, {
+  const url = `${baseUrl}${path}`;
+  console.log(`[Curseduca] Fetching: ${url}`);
+
+  const res = await fetch(url, {
     ...options,
     headers: {
       ...getHeaders(),
@@ -36,6 +67,7 @@ async function cursEducaFetch(baseUrl: string, path: string, options?: RequestIn
 
   if (!res.ok) {
     const error = await res.text().catch(() => "Unknown error");
+    console.error(`[Curseduca] API error ${res.status} for ${url}: ${error}`);
     throw new Error(`Curseduca API error ${res.status}: ${error}`);
   }
 
@@ -54,18 +86,18 @@ export interface CursEducaMember {
   document: {
     type: string;
     value: string;
-  };
+  } | null;
   phone: {
     countryCode: string;
     areaCode: string;
     number: string;
-  };
+  } | null;
   address: {
     zipcode: string;
     city: string;
     state: string | null;
     country: string;
-  };
+  } | null;
   lastAccess: string | null;
   createdAt: string;
   updatedAt: string;
@@ -133,15 +165,15 @@ export async function getMembers(params?: {
   query.set("offset", String(params?.offset || 0));
   if (params?.search) query.set("search", params.search);
 
-  return cursEducaFetch(PROF_URL, `/members?${query.toString()}`);
+  return cursEducaFetch(getProfUrl(), `/members?${query.toString()}`);
 }
 
 export async function getMemberByEmail(email: string): Promise<CursEducaMember> {
-  return cursEducaFetch(PROF_URL, `/members/email/${encodeURIComponent(email)}`);
+  return cursEducaFetch(getProfUrl(), `/members/email/${encodeURIComponent(email)}`);
 }
 
 export async function getMemberById(id: number | string): Promise<CursEducaMember> {
-  return cursEducaFetch(PROF_URL, `/members/${id}`);
+  return cursEducaFetch(getProfUrl(), `/members/${id}`);
 }
 
 // ==================== GROUPS (Prof API) ====================
@@ -154,11 +186,11 @@ export async function getGroups(params?: {
   query.set("limit", String(params?.limit || 50));
   query.set("offset", String(params?.offset || 0));
 
-  return cursEducaFetch(PROF_URL, `/groups?${query.toString()}`);
+  return cursEducaFetch(getProfUrl(), `/groups?${query.toString()}`);
 }
 
 export async function getGroupMembers(groupId: number | string): Promise<PaginatedResponse<CursEducaMember>> {
-  return cursEducaFetch(PROF_URL, `/groups/${groupId}/members`);
+  return cursEducaFetch(getProfUrl(), `/groups/${groupId}/members`);
 }
 
 // ==================== ENROLLMENTS (Classroom API) ====================
@@ -171,20 +203,20 @@ export async function getEnrollments(params?: {
   query.set("limit", String(params?.limit || 100));
   query.set("offset", String(params?.offset || 0));
 
-  return cursEducaFetch(CLAS_URL, `/enrollments?${query.toString()}`);
+  return cursEducaFetch(getClasUrl(), `/enrollments?${query.toString()}`);
 }
 
 // ==================== REPORTS (Classroom API) ====================
 
 export async function getMemberProgress(memberId: number | string, contentId: number | string) {
   return cursEducaFetch(
-    CLAS_URL,
+    getClasUrl(),
     `/reports/content/${contentId}/members/${memberId}/progress`
   );
 }
 
 export async function getMemberLessonActivity(memberId: number | string) {
-  return cursEducaFetch(CLAS_URL, `/reports/members/${memberId}/lessons`);
+  return cursEducaFetch(getClasUrl(), `/reports/members/${memberId}/lessons`);
 }
 
 // ==================== HELPERS ====================
@@ -208,8 +240,14 @@ export async function* iterateAllMembers(batchSize = 100) {
 
   while (hasMore) {
     const response = await getMembers({ limit: batchSize, offset });
+    console.log(`[Curseduca] Members batch: offset=${offset}, got=${response.data?.length || 0}, total=${response.metadata?.totalCount || "?"}`);
+
+    if (!response.data || response.data.length === 0) {
+      break;
+    }
+
     yield response.data;
-    hasMore = response.metadata.hasMore;
+    hasMore = response.metadata?.hasMore ?? false;
     offset += batchSize;
   }
 }
@@ -223,8 +261,14 @@ export async function* iterateAllEnrollments(batchSize = 100) {
 
   while (hasMore) {
     const response = await getEnrollments({ limit: batchSize, offset });
+    console.log(`[Curseduca] Enrollments batch: offset=${offset}, got=${response.data?.length || 0}, total=${response.metadata?.totalCount || "?"}`);
+
+    if (!response.data || response.data.length === 0) {
+      break;
+    }
+
     yield response.data;
-    hasMore = response.metadata.hasMore;
+    hasMore = response.metadata?.hasMore ?? false;
     offset += batchSize;
   }
 }
