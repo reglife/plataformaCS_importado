@@ -55,6 +55,9 @@ export async function POST(req: NextRequest) {
     // Build a set of emails already processed in this sync to skip dupes from API
     const processedEmails = new Set<string>();
 
+    // When onlyActive: also collect active emails to later mark/remove inativos
+    const activeEmails = new Set<string>();
+
     try {
       for await (const batch of iterateAllMembers(100, onlyActive)) {
         for (const member of batch) {
@@ -66,12 +69,21 @@ export async function POST(req: NextRequest) {
               continue;
             }
 
-            // Skip if we already processed this email in this sync batch
+            // Client-side filter: if onlyActive, skip INACTIVE members
+            // (API filter may not be supported, so we double-check here)
+            if (onlyActive && member.situation !== "ACTIVE") {
+              results.curseduca.skipped++;
+              continue;
+            }
+
+            // Skip duplicate emails within same sync batch
             if (processedEmails.has(emailLower)) {
               results.curseduca.skipped++;
               continue;
             }
             processedEmails.add(emailLower);
+
+            if (onlyActive) activeEmails.add(emailLower);
 
             await syncMember(member, results);
           } catch (err) {
@@ -93,6 +105,19 @@ export async function POST(req: NextRequest) {
         },
         { status: 502 }
       );
+    }
+
+    // When onlyActive: remove students whose emails were NOT seen as active
+    if (onlyActive && activeEmails.size > 0) {
+      console.log(`[Sync] onlyActive: removing students not in active list (${activeEmails.size} active found)...`);
+      const deleted = await prisma.student.deleteMany({
+        where: {
+          email: { notIn: Array.from(activeEmails) },
+          status: "INACTIVE",
+        },
+      });
+      results.dedup.removed += deleted.count;
+      console.log(`[Sync] Removed ${deleted.count} inactive students not found in Curseduca active list`);
     }
 
     console.log(`[Sync] Step 1 done: ${results.curseduca.imported} imported, ${results.curseduca.updated} updated, ${results.curseduca.skipped} skipped (dupes), ${results.curseduca.errors} errors out of ${results.curseduca.total} total`);
@@ -150,7 +175,7 @@ export async function POST(req: NextRequest) {
       success: true,
       results,
       totalStudents: finalCount,
-      message: `${finalCount} alunos unicos. Curseduca: ${results.curseduca.imported} novos, ${results.curseduca.updated} atualizados, ${results.curseduca.skipped} duplicados ignorados. Dedup: ${results.dedup.removed} duplicados removidos. Matriculas: ${results.enrollments.imported} novas. CSMs: ${results.distribution.assigned} distribuidos.`,
+      message: `${finalCount} alunos${onlyActive ? " ativos" : ""}. Novos: ${results.curseduca.imported}, atualizados: ${results.curseduca.updated}, ignorados: ${results.curseduca.skipped}${results.dedup.removed > 0 ? `, removidos: ${results.dedup.removed}` : ""}. Matriculas: ${results.enrollments.imported} novas. CSMs: ${results.distribution.assigned} distribuidos.`,
     });
   } catch (error) {
     console.error("[Sync] Unexpected error:", error);
