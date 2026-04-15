@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Users,
   Calendar,
+  Download,
 } from "lucide-react";
 
 interface Student {
@@ -75,6 +76,7 @@ export default function StudentsPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showSyncMenu, setShowSyncMenu] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const perPage = 20;
 
   async function handleSync(onlyActive = false) {
@@ -97,6 +99,32 @@ export default function StudentsPage() {
       setSyncResult({ ok: false, msg: `Erro de conexao: ${String(err)}` });
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({
+        ...(search && { search }),
+        ...(statusFilter !== "ALL" && { status: statusFilter }),
+      });
+      const res = await fetch(`/api/students/export?${params}`);
+      if (!res.ok) throw new Error("Falha ao exportar");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const date = new Date().toISOString().slice(0, 10);
+      a.download = `alunos_reglife_${date}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // silently ignore — could show toast here
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -132,7 +160,23 @@ export default function StudentsPage() {
           <h1 className="text-xl font-bold text-neutral-50">Alunos</h1>
           <p className="text-sm text-neutral-500 mt-0.5">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
         </div>
-        <div className="relative">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExport}
+            disabled={exporting || total === 0}
+            className="gap-1.5 h-9 text-xs"
+            title={statusFilter !== "ALL" || search ? `Exportar ${total} aluno(s) filtrados` : `Exportar todos os ${total} alunos`}
+          >
+            {exporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {exporting ? "Exportando..." : "Exportar CSV"}
+          </Button>
+          <div className="relative">
           <div className="flex">
             <Button
               onClick={() => handleSync(false)}
@@ -173,6 +217,7 @@ export default function StudentsPage() {
               </button>
             </div>
           )}
+          </div>
         </div>
       </div>
 
