@@ -22,6 +22,11 @@ import {
   FileText,
   StickyNote,
   Filter,
+  Trophy,
+  Star,
+  ExternalLink,
+  X,
+  Check,
 } from "lucide-react";
 
 /* ==================== TYPES ==================== */
@@ -29,7 +34,9 @@ import {
 interface Chat {
   id: string;
   remoteJid: string;
+  realJid: string;
   phone: string;
+  lidNumber: string | null;
   name: string;
   profilePicUrl: string | null;
   lastMessage: string;
@@ -42,6 +49,7 @@ interface Chat {
     email: string;
     status: string;
     healthScore: number;
+    successCase: { id: string; status: string } | null;
   } | null;
 }
 
@@ -137,6 +145,9 @@ export default function MessagesPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [activeTab, setActiveTab] = useState<Tab>("inbox");
   const [inputMode, setInputMode] = useState<"message" | "note">("message");
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [successForm, setSuccessForm] = useState({ title: "", description: "", category: "OTHER", resultValue: "" });
+  const [savingSuccess, setSavingSuccess] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -258,7 +269,7 @@ export default function MessagesPage() {
       const res = await fetch("/api/whatsapp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ number: selectedChat.phone, text }),
+        body: JSON.stringify({ number: selectedChat.phone, text, remoteJid: selectedChat.remoteJid }),
       });
       if (res.ok) {
         setMessages((prev) =>
@@ -274,6 +285,49 @@ export default function MessagesPage() {
     } finally {
       setSending(false);
       inputRef.current?.focus();
+    }
+  }
+
+  // ==================== SUCCESS CASE ====================
+
+  async function handleCreateSuccessCase() {
+    if (!selectedChat?.student || savingSuccess) return;
+    setSavingSuccess(true);
+    try {
+      const res = await fetch("/api/whatsapp/success-case", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: selectedChat.student.id,
+          title: successForm.title || `Case de Sucesso - ${selectedChat.student.name}`,
+          description: successForm.description || "Case registrado via WhatsApp",
+          category: successForm.category,
+          resultValue: successForm.resultValue || null,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        // Update the chat's student with the new success case
+        setChats((prev) =>
+          prev.map((c) =>
+            c.id === selectedChat.id && c.student
+              ? { ...c, student: { ...c.student, successCase: { id: data.id, status: data.status } } }
+              : c
+          )
+        );
+        if (selectedChat.student) {
+          setSelectedChat({
+            ...selectedChat,
+            student: { ...selectedChat.student, successCase: { id: data.id, status: data.status } },
+          });
+        }
+        setShowSuccessModal(false);
+        setSuccessForm({ title: "", description: "", category: "OTHER", resultValue: "" });
+      }
+    } catch (err) {
+      console.error("Error creating success case:", err);
+    } finally {
+      setSavingSuccess(false);
     }
   }
 
@@ -492,9 +546,16 @@ export default function MessagesPage() {
                               : "Inativo"}
                           </Badge>
                         )}
-                        <span className="text-[9px] text-neutral-600 truncate">
-                          Suporte
-                        </span>
+                        {chat.student?.successCase && (
+                          <Badge variant="warning" className="text-[8px] py-0 h-4">
+                            <Trophy className="h-2.5 w-2.5 mr-0.5" /> Case
+                          </Badge>
+                        )}
+                        {chat.phone && chat.name !== chat.phone && (
+                          <span className="text-[9px] text-neutral-600 truncate">
+                            {formatPhone(chat.phone)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -550,21 +611,50 @@ export default function MessagesPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   {selectedChat.student && (
-                    <div className="text-right">
-                      <Badge
-                        variant={
-                          selectedChat.student.status === "ACTIVE" ? "success" : "secondary"
-                        }
-                        dot
-                      >
-                        {selectedChat.student.status === "ACTIVE"
-                          ? "Aluno Ativo"
-                          : selectedChat.student.status}
-                      </Badge>
-                      <p className="text-[10px] text-neutral-500 mt-0.5">
-                        {selectedChat.student.email}
-                      </p>
-                    </div>
+                    <>
+                      {/* Success case button */}
+                      {selectedChat.student.successCase ? (
+                        <a
+                          href="/success-cases"
+                          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium bg-warning-500/15 text-warning-500 border border-warning-500/30 hover:bg-warning-500/25 transition-colors"
+                        >
+                          <Trophy className="h-3.5 w-3.5" />
+                          Case de Sucesso
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setSuccessForm({
+                              title: `Case de Sucesso - ${selectedChat.student!.name}`,
+                              description: "",
+                              category: "OTHER",
+                              resultValue: "",
+                            });
+                            setShowSuccessModal(true);
+                          }}
+                          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium bg-neutral-800/60 text-neutral-300 border border-neutral-700/50 hover:bg-warning-500/15 hover:text-warning-500 hover:border-warning-500/30 transition-colors"
+                        >
+                          <Star className="h-3.5 w-3.5" />
+                          Marcar Case
+                        </button>
+                      )}
+                      <div className="text-right">
+                        <Badge
+                          variant={
+                            selectedChat.student.status === "ACTIVE" ? "success" : "secondary"
+                          }
+                          dot
+                        >
+                          {selectedChat.student.status === "ACTIVE"
+                            ? "Aluno Ativo"
+                            : selectedChat.student.status}
+                        </Badge>
+                        <p className="text-[10px] text-neutral-500 mt-0.5">
+                          {selectedChat.student.email}
+                        </p>
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -809,6 +899,100 @@ export default function MessagesPage() {
           )}
         </div>
       </div>
+
+      {/* ==================== SUCCESS CASE MODAL ==================== */}
+      {showSuccessModal && selectedChat?.student && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-xl bg-background-secondary border border-neutral-800 shadow-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-full bg-warning-500/15 flex items-center justify-center">
+                  <Trophy className="h-4 w-4 text-warning-500" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-neutral-100">Registrar Case de Sucesso</h3>
+                  <p className="text-[11px] text-neutral-500">{selectedChat.student.name}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowSuccessModal(false)}
+                className="h-7 w-7 rounded-full flex items-center justify-center hover:bg-neutral-800 transition-colors"
+              >
+                <X className="h-4 w-4 text-neutral-400" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11px] font-medium text-neutral-400 mb-1 block">Titulo</label>
+                <Input
+                  className="h-9 text-sm"
+                  value={successForm.title}
+                  onChange={(e) => setSuccessForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Ex: Primeira venda online"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-neutral-400 mb-1 block">Categoria</label>
+                <select
+                  className="w-full h-9 rounded-md border border-neutral-700 bg-neutral-900 px-3 text-sm text-neutral-100"
+                  value={successForm.category}
+                  onChange={(e) => setSuccessForm((f) => ({ ...f, category: e.target.value }))}
+                >
+                  <option value="FIRST_SALE">Primeira Venda</option>
+                  <option value="REVENUE_MILESTONE">Marco de Faturamento</option>
+                  <option value="CAREER_CHANGE">Mudanca de Carreira</option>
+                  <option value="CERTIFICATION">Certificacao</option>
+                  <option value="TESTIMONIAL">Depoimento</option>
+                  <option value="OTHER">Outro</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-neutral-400 mb-1 block">Resultado (opcional)</label>
+                <Input
+                  className="h-9 text-sm"
+                  value={successForm.resultValue}
+                  onChange={(e) => setSuccessForm((f) => ({ ...f, resultValue: e.target.value }))}
+                  placeholder="Ex: R$ 10.000, Primeiro cliente, etc."
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-neutral-400 mb-1 block">Descricao</label>
+                <textarea
+                  className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 min-h-[80px] resize-none"
+                  value={successForm.description}
+                  onChange={(e) => setSuccessForm((f) => ({ ...f, description: e.target.value }))}
+                  placeholder="Descreva o case de sucesso do aluno..."
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSuccessModal(false)}
+                className="h-9 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleCreateSuccessCase}
+                disabled={savingSuccess || !successForm.title.trim()}
+                className="h-9 text-xs gap-1.5 bg-warning-500 hover:bg-warning-600 text-neutral-900"
+              >
+                {savingSuccess ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                Registrar Case
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

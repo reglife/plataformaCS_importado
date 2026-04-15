@@ -9,13 +9,22 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { number, text } = body;
+    const { number, text, remoteJid } = body;
 
-    if (!number || !text) {
-      return NextResponse.json({ error: "number and text required" }, { status: 400 });
+    if (!text) {
+      return NextResponse.json({ error: "text is required" }, { status: 400 });
     }
 
-    const result = await sendText(number, text);
+    if (!number && !remoteJid) {
+      return NextResponse.json({ error: "number or remoteJid required" }, { status: 400 });
+    }
+
+    // For @lid contacts, use the real phone number resolved by the chats endpoint
+    // The frontend sends both `number` (real phone) and `remoteJid` (original JID)
+    // We prefer `number` as it's the resolved real phone
+    const destination = number || remoteJid.replace(/@.*$/, "");
+
+    const result = await sendText(destination, text);
 
     return NextResponse.json({ success: true, result });
   } catch (error) {
