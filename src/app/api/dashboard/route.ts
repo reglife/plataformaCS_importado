@@ -1,15 +1,51 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { comunidadeEnrollmentFilter } from "@/lib/turmas";
+import { TURMAS_COMUNIDADE } from "@/lib/turmas";
 
-export async function GET() {
+/**
+ * GET /api/dashboard
+ * Supports query params:
+ *   ?turmas=COM - Anual,COM 3.0 - Anual  (comma-separated turma names)
+ *   ?turmas=COMUNIDADE                     (shortcut for all community turmas)
+ *   ?situation=ACTIVE                       (enrollment situation filter)
+ */
+export async function GET(req: NextRequest) {
   try {
-    // Alunos com matrícula ativa em qualquer turma da Comunidade RegLife
-    const activeTurmasFilter = comunidadeEnrollmentFilter(true);
+    const { searchParams } = new URL(req.url);
+    const turmasParam = searchParams.get("turmas") || "";
+    const situationParam = searchParams.get("situation") || "";
+
+    // Resolve turma list
+    let selectedTurmas: string[] = [];
+    if (turmasParam === "COMUNIDADE") {
+      selectedTurmas = [...TURMAS_COMUNIDADE];
+    } else if (turmasParam) {
+      selectedTurmas = turmasParam.split(",").map((t) => t.trim()).filter(Boolean);
+    }
+
+    // Build enrollment sub-filter for student queries
+    const hasTurmaFilter = selectedTurmas.length > 0;
+    const hasSituationFilter = !!situationParam;
+    const hasEnrollmentFilter = hasTurmaFilter || hasSituationFilter;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let enrollmentFilter: any = {};
+    if (hasEnrollmentFilter) {
+      const enrollmentSome: Record<string, unknown> = {};
+      if (hasTurmaFilter) enrollmentSome.memberGroup = { in: selectedTurmas };
+      if (hasSituationFilter) enrollmentSome.situation = situationParam;
+      enrollmentFilter = { enrollments: { some: enrollmentSome } };
+    }
+
+    // Filtered student count (students matching the enrollment filter)
+    const filteredCount = hasEnrollmentFilter
+      ? await prisma.student.count({ where: enrollmentFilter })
+      : null;
 
     const [
       totalStudents,
       activeStudents,
+      inactiveStudents,
       atRiskStudents,
       churnedStudents,
       successCases,
@@ -19,17 +55,18 @@ export async function GET() {
       teamMembers,
     ] = await Promise.all([
       prisma.student.count(),
-      prisma.student.count({ where: activeTurmasFilter }),
+      prisma.student.count({ where: { status: "ACTIVE" } }),
+      prisma.student.count({ where: { status: "INACTIVE" } }),
       prisma.student.count({ where: { status: "AT_RISK" } }),
       prisma.student.count({ where: { status: "CHURNED" } }),
-      prisma.successCase.count({ where: { status: "PUBLISHED" } }),
-      prisma.task.count({ where: { status: { in: ["PENDING", "IN_PROGRESS"] } } }),
+      prisma.successCase.count({ where: { status: "PUBLISHED" } }).catch(() => 0),
+      prisma.task.count({ where: { status: { in: ["PENDING", "IN_PROGRESS"] } } }).catch(() => 0),
       prisma.student.aggregate({ _avg: { healthScore: true } }),
       prisma.message.count({
         where: {
           sentAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
         },
-      }),
+      }).catch(() => 0),
       prisma.csMember.findMany({
         where: { isActive: true },
         include: {
@@ -38,6 +75,7 @@ export async function GET() {
       }),
     ]);
 
+    // Team performance
     const teamPerformance = await Promise.all(
       teamMembers.map(async (member) => {
         const studentAvg = await prisma.student.aggregate({
@@ -53,7 +91,6 @@ export async function GET() {
             },
           },
         });
-
         return {
           name: member.name,
           students: member._count.students,
@@ -63,26 +100,16 @@ export async function GET() {
       })
     );
 
-    // Recent alerts: students with low health or no recent access
+    // Recent alerts
     const recentAlerts = await prisma.student.findMany({
       where: {
         OR: [
           { healthScore: { lt: 40 } },
           { status: "AT_RISK" },
-          {
-            lastAccessAt: {
-              lt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
-            },
-          },
+          { lastAccessAt: { lt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000) } },
         ],
       },
-      select: {
-        id: true,
-        name: true,
-        healthScore: true,
-        status: true,
-        lastAccessAt: true,
-      },
+      select: { id: true, name: true, healthScore: true, status: true, lastAccessAt: true },
       orderBy: { healthScore: "asc" },
       take: 10,
     });
@@ -90,8 +117,11 @@ export async function GET() {
     return NextResponse.json({
       totalStudents,
       activeStudents,
+      inactiveStudents,
       atRiskStudents,
       churnedStudents,
+      filteredStudents: filteredCount,
+      filterActive: hasEnrollmentFilter,
       successCases,
       pendingTasks,
       avgHealthScore: Math.round(avgHealth._avg.healthScore || 0),
