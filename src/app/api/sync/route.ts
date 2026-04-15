@@ -10,6 +10,9 @@ import {
 } from "@/services/curseduca";
 import * as clint from "@/services/clint";
 
+// Allow up to 10 minutes for full sync (62k+ enrollments)
+export const maxDuration = 600;
+
 export async function POST(req: NextRequest) {
   try {
     // ========== PRE-FLIGHT CHECKS ==========
@@ -123,14 +126,12 @@ export async function POST(req: NextRequest) {
     console.log(`[Sync] Step 1 done: ${results.curseduca.imported} imported, ${results.curseduca.updated} updated, ${results.curseduca.skipped} skipped (dupes), ${results.curseduca.errors} errors out of ${results.curseduca.total} total`);
 
     // ========== STEP 2: Sync enrollments ==========
-    console.log("[Sync] Step 2: Syncing enrollments...");
+    console.log("[Sync] Step 2: Syncing ALL enrollments...");
     let enrollmentCount = 0;
-    const maxEnrollments = 10000;
 
     try {
-      for await (const batch of iterateAllEnrollments(100)) {
+      for await (const batch of iterateAllEnrollments(500)) {
         for (const enrollment of batch) {
-          if (enrollmentCount >= maxEnrollments) break;
           try {
             await syncEnrollment(enrollment, results);
             enrollmentCount++;
@@ -142,7 +143,9 @@ export async function POST(req: NextRequest) {
             }
           }
         }
-        if (enrollmentCount >= maxEnrollments) break;
+        if (enrollmentCount % 5000 === 0) {
+          console.log(`[Sync] Step 2 progress: ${enrollmentCount} enrollments processed...`);
+        }
       }
     } catch (err) {
       console.error("[Sync] Enrollment iteration failed:", err);
