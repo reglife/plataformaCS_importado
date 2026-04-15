@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
@@ -33,13 +32,11 @@ export function Sidebar() {
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-neutral-800/60 bg-background-secondary">
       {/* Logo */}
       <div className="flex h-16 items-center justify-between border-b border-neutral-800/60 px-5">
-        <Image
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
           src="/logo.png"
           alt="RegLife"
-          width={120}
-          height={40}
-          priority
-          className="object-contain"
+          style={{ height: 36, width: "auto", objectFit: "contain" }}
         />
         <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
           CS
