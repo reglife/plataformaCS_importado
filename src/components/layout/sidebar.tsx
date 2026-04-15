@@ -34,7 +34,7 @@ export function Sidebar() {
       {/* Logo */}
       <div className="flex h-16 items-center justify-between border-b border-neutral-800/60 px-5">
         <Image
-          src="/logo.svg"
+          src="/logo.png"
           alt="RegLife"
           width={120}
           height={40}
