@@ -488,12 +488,14 @@ async function syncEnrollmentForStudent(
     where: { cursEducaEnrollId },
   });
 
-  const data = {
+  const memberGroupName = enrollment.memberGroup?.name || null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data: any = {
     contentName: enrollment.content?.title || "Sem titulo",
     contentId: enrollment.content?.id ? String(enrollment.content.id) : null,
     progress: enrollment.progress ?? 0,
     situation: enrollment.situationId === 1 ? "ACTIVE" : enrollment.situationId === 2 ? "CANCELLED" : "EXPIRED",
-    memberGroup: enrollment.memberGroup?.name || null,
+    memberGroup: memberGroupName,
     enrolledAt: enrollment.boughtAt ? new Date(enrollment.boughtAt) : new Date(),
     expiresAt: enrollment.expiresAt ? new Date(enrollment.expiresAt) : null,
   };

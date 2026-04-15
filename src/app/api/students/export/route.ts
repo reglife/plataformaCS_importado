@@ -41,31 +41,34 @@ export async function GET(req: NextRequest) {
     const csMemberId = searchParams.get("csMemberId");
     const turma = searchParams.get("turma");
 
-    const where: Record<string, unknown> = {
+    let turmaWhere = {};
+    if (turma === "COMUNIDADE") {
+      turmaWhere = comunidadeEnrollmentFilter(false);
+    } else if (turma) {
+      const matches = TURMAS_COMUNIDADE.filter((t) =>
+        t.toLowerCase().includes(turma.toLowerCase())
+      );
+      if (matches.length > 0) {
+        turmaWhere = { enrollments: { some: { memberGroup: { in: matches } } } };
+      }
+    }
+
+    const where = {
       ...(search && {
         OR: [
-          { name: { contains: search, mode: "insensitive" as const } },
-          { email: { contains: search, mode: "insensitive" as const } },
+          { name: { contains: search, mode: "insensitive" } },
+          { email: { contains: search, mode: "insensitive" } },
           { phone: { contains: search } },
         ],
       }),
-      ...(status && { status: status as never }),
+      ...(status && { status }),
       ...(csMemberId && { csMemberId }),
-      ...(turma === "COMUNIDADE"
-        ? comunidadeEnrollmentFilter(false)
-        : turma
-        ? {
-            enrollments: {
-              some: {
-                memberGroup: { in: TURMAS_COMUNIDADE.filter(t => t.toLowerCase().includes(turma.toLowerCase())) },
-              },
-            },
-          }
-        : {}),
+      ...turmaWhere,
     };
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const students = await prisma.student.findMany({
-      where,
+      where: where as any,
       include: {
         csMember: { select: { name: true } },
         tags: { include: { tag: { select: { name: true } } } },

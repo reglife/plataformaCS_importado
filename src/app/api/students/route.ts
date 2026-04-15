@@ -10,34 +10,38 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status");
     const csMemberId = searchParams.get("csMemberId");
-    const turma = searchParams.get("turma"); // filter by memberGroup (partial, case-insensitive)
+    const turma = searchParams.get("turma");
 
-    const where: Record<string, unknown> = {
+    // Build turma sub-filter
+    let turmaWhere = {};
+    if (turma === "COMUNIDADE") {
+      turmaWhere = comunidadeEnrollmentFilter(false);
+    } else if (turma) {
+      const matches = TURMAS_COMUNIDADE.filter((t) =>
+        t.toLowerCase().includes(turma.toLowerCase())
+      );
+      if (matches.length > 0) {
+        turmaWhere = { enrollments: { some: { memberGroup: { in: matches } } } };
+      }
+    }
+
+    const where = {
       ...(search && {
         OR: [
-          { name: { contains: search, mode: "insensitive" as const } },
-          { email: { contains: search, mode: "insensitive" as const } },
+          { name: { contains: search, mode: "insensitive" } },
+          { email: { contains: search, mode: "insensitive" } },
           { phone: { contains: search } },
         ],
       }),
-      ...(status && { status: status as never }),
+      ...(status && { status }),
       ...(csMemberId && { csMemberId }),
-      ...(turma === "COMUNIDADE"
-        ? comunidadeEnrollmentFilter(false)
-        : turma
-        ? {
-            enrollments: {
-              some: {
-                memberGroup: { in: TURMAS_COMUNIDADE.filter(t => t.toLowerCase().includes(turma.toLowerCase())) },
-              },
-            },
-          }
-        : {}),
+      ...turmaWhere,
     };
 
     const [students, total] = await Promise.all([
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       prisma.student.findMany({
-        where,
+        where: where as any,
         include: {
           csMember: { select: { name: true } },
           tags: { include: { tag: true } },
@@ -46,7 +50,8 @@ export async function GET(req: NextRequest) {
         skip: (page - 1) * limit,
         take: limit,
       }),
-      prisma.student.count({ where }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      prisma.student.count({ where: where as any }),
     ]);
 
     return NextResponse.json({ students, total, page, limit });
@@ -82,7 +87,6 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
     const { id, ...data } = body;
-
     const student = await prisma.student.update({
       where: { id },
       data,
