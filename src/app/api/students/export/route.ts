@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { comunidadeEnrollmentFilter, TURMAS_COMUNIDADE } from "@/lib/turmas";
 
 const statusLabels: Record<string, string> = {
   ACTIVE: "Ativo",
@@ -50,13 +51,17 @@ export async function GET(req: NextRequest) {
       }),
       ...(status && { status: status as never }),
       ...(csMemberId && { csMemberId }),
-      ...(turma && {
-        enrollments: {
-          some: {
-            memberGroup: { contains: turma, mode: "insensitive" as const },
-          },
-        },
-      }),
+      ...(turma === "COMUNIDADE"
+        ? comunidadeEnrollmentFilter(false)
+        : turma
+        ? {
+            enrollments: {
+              some: {
+                memberGroup: { in: TURMAS_COMUNIDADE.filter(t => t.toLowerCase().includes(turma.toLowerCase())) },
+              },
+            },
+          }
+        : {}),
     };
 
     const students = await prisma.student.findMany({

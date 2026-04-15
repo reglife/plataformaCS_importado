@@ -76,7 +76,7 @@ export default function DashboardPage() {
       ring: "ring-primary-500/20",
     },
     {
-      label: "Ativos (COM / BF)",
+      label: "Comunidade Ativa",
       value: data.activeStudents.toLocaleString("pt-BR"),
       icon: UserCheck,
       color: "text-success-500",

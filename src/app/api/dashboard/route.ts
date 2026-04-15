@@ -1,21 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { comunidadeEnrollmentFilter } from "@/lib/turmas";
 
 export async function GET() {
   try {
-    // Turmas principais: COM, BF, blackfriday (case-insensitive partial match)
-    const activeTurmasFilter = {
-      enrollments: {
-        some: {
-          situation: "ACTIVE",
-          OR: [
-            { memberGroup: { contains: "COM", mode: "insensitive" as const } },
-            { memberGroup: { contains: "BF", mode: "insensitive" as const } },
-            { memberGroup: { contains: "blackfriday", mode: "insensitive" as const } },
-          ],
-        },
-      },
-    };
+    // Alunos com matrícula ativa em qualquer turma da Comunidade RegLife
+    const activeTurmasFilter = comunidadeEnrollmentFilter(true);
 
     const [
       totalStudents,

@@ -254,9 +254,10 @@ export default function StudentsPage() {
         <div className="flex items-center gap-1.5">
           {[
             { value: "", label: "Todas turmas" },
-            { value: "COM", label: "COM" },
-            { value: "BF", label: "BF" },
-            { value: "blackfriday", label: "Black Friday" },
+            { value: "COMUNIDADE", label: "Comunidade" },
+            { value: "COM 3.0", label: "COM 3.0" },
+            { value: "COM16", label: "COM16" },
+            { value: "Black Friday", label: "Black Friday" },
           ].map((t) => (
             <Button
               key={t.value}
