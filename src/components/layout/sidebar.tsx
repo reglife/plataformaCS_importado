@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
@@ -12,7 +13,6 @@ import {
   ClipboardList,
   BarChart3,
   Bell,
-  Zap,
 } from "lucide-react";
 
 const navItems = [
@@ -32,15 +32,16 @@ export function Sidebar() {
   return (
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-neutral-800/60 bg-background-secondary">
       {/* Logo */}
-      <div className="flex h-16 items-center gap-2 border-b border-neutral-800/60 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-500">
-          <Zap className="h-4 w-4 text-neutral-900" />
-        </div>
-        <div className="flex items-baseline gap-0.5">
-          <span className="text-lg font-bold text-neutral-50">reg</span>
-          <span className="text-lg font-bold text-primary-500">.life</span>
-        </div>
-        <span className="ml-1 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+      <div className="flex h-16 items-center justify-between border-b border-neutral-800/60 px-5">
+        <Image
+          src="/logo.svg"
+          alt="RegLife"
+          width={120}
+          height={40}
+          priority
+          className="object-contain"
+        />
+        <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
           CS
         </span>
       </div>

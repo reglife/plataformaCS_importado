@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 64" fill="none">
+  <!-- RegLife wordmark -->
+  <text x="80" y="28" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle" letter-spacing="-0.5">RegLife</text>
+  <!-- Gold diamond -->
+  <polygon points="80,36 91,48 80,60 69,48" fill="#F5A800"/>
+</svg>

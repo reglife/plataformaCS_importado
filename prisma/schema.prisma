@@ -106,10 +106,12 @@ model Enrollment {
   contentId       String?
   progress        Float    @default(0)
   situation       String?  // ACTIVE, EXPIRED, CANCELLED
+  memberGroup     String?  @map("member_group")  // turma name from Curseduca
   enrolledAt      DateTime @default(now())
   expiresAt       DateTime?
 
   @@index([studentId])
+  @@index([memberGroup])
   @@map("enrollments")
 }
 

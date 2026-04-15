@@ -9,8 +9,9 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status");
     const csMemberId = searchParams.get("csMemberId");
+    const turma = searchParams.get("turma"); // filter by memberGroup (partial, case-insensitive)
 
-    const where = {
+    const where: Record<string, unknown> = {
       ...(search && {
         OR: [
           { name: { contains: search, mode: "insensitive" as const } },
@@ -20,6 +21,13 @@ export async function GET(req: NextRequest) {
       }),
       ...(status && { status: status as never }),
       ...(csMemberId && { csMemberId }),
+      ...(turma && {
+        enrollments: {
+          some: {
+            memberGroup: { contains: turma, mode: "insensitive" as const },
+          },
+        },
+      }),
     };
 
     const [students, total] = await Promise.all([

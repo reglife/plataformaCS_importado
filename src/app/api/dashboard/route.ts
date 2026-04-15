@@ -3,6 +3,20 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   try {
+    // Turmas principais: COM, BF, blackfriday (case-insensitive partial match)
+    const activeTurmasFilter = {
+      enrollments: {
+        some: {
+          situation: "ACTIVE",
+          OR: [
+            { memberGroup: { contains: "COM", mode: "insensitive" as const } },
+            { memberGroup: { contains: "BF", mode: "insensitive" as const } },
+            { memberGroup: { contains: "blackfriday", mode: "insensitive" as const } },
+          ],
+        },
+      },
+    };
+
     const [
       totalStudents,
       activeStudents,
@@ -15,7 +29,7 @@ export async function GET() {
       teamMembers,
     ] = await Promise.all([
       prisma.student.count(),
-      prisma.student.count({ where: { status: "ACTIVE" } }),
+      prisma.student.count({ where: activeTurmasFilter }),
       prisma.student.count({ where: { status: "AT_RISK" } }),
       prisma.student.count({ where: { status: "CHURNED" } }),
       prisma.successCase.count({ where: { status: "PUBLISHED" } }),

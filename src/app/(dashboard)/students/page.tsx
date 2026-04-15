@@ -77,6 +77,7 @@ export default function StudentsPage() {
   const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showSyncMenu, setShowSyncMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [turmaFilter, setTurmaFilter] = useState<string>("");
   const perPage = 20;
 
   async function handleSync(onlyActive = false) {
@@ -108,6 +109,7 @@ export default function StudentsPage() {
       const params = new URLSearchParams({
         ...(search && { search }),
         ...(statusFilter !== "ALL" && { status: statusFilter }),
+        ...(turmaFilter && { turma: turmaFilter }),
       });
       const res = await fetch(`/api/students/export?${params}`);
       if (!res.ok) throw new Error("Falha ao exportar");
@@ -135,6 +137,7 @@ export default function StudentsPage() {
       limit: String(perPage),
       ...(search && { search }),
       ...(statusFilter !== "ALL" && { status: statusFilter }),
+      ...(turmaFilter && { turma: turmaFilter }),
     });
 
     fetch(`/api/students?${params}`)
@@ -148,7 +151,7 @@ export default function StudentsPage() {
         setTotal(0);
       })
       .finally(() => setLoading(false));
-  }, [page, search, statusFilter, syncing]);
+  }, [page, search, statusFilter, turmaFilter, syncing]);
 
   const totalPages = Math.ceil(total / perPage);
 
@@ -236,8 +239,8 @@ export default function StudentsPage() {
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
           <Input
             placeholder="Buscar por nome, email ou telefone..."
@@ -246,6 +249,28 @@ export default function StudentsPage() {
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
+
+        {/* Turma filter */}
+        <div className="flex items-center gap-1.5">
+          {[
+            { value: "", label: "Todas turmas" },
+            { value: "COM", label: "COM" },
+            { value: "BF", label: "BF" },
+            { value: "blackfriday", label: "Black Friday" },
+          ].map((t) => (
+            <Button
+              key={t.value}
+              variant={turmaFilter === t.value ? "default" : "ghost"}
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => { setTurmaFilter(t.value); setPage(1); }}
+            >
+              {t.label}
+            </Button>
+          ))}
+        </div>
+
+        {/* Status filter */}
         <div className="flex items-center gap-1.5">
           {["ALL", "ACTIVE", "AT_RISK", "INACTIVE", "CHURNED"].map((s) => (
             <Button
@@ -255,7 +280,7 @@ export default function StudentsPage() {
               className="h-8 text-xs"
               onClick={() => { setStatusFilter(s); setPage(1); }}
             >
-              {s === "ALL" ? "Todos" : statusMap[s]?.label || s}
+              {s === "ALL" ? "Todos status" : statusMap[s]?.label || s}
             </Button>
           ))}
         </div>

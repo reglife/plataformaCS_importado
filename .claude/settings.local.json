@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:prof.curseduca.pro)",
+      "WebFetch(domain:clas.curseduca.pro)",
+      "WebFetch(domain:clint-api.readme.io)",
+      "Bash(npx create-next-app@latest . --typescript --tailwind --eslint --app --src-dir --import-alias \"@/*\" --use-npm)",
+      "Bash(cd /c)",
+      "Bash(npx create-next-app@latest reglife-cs --typescript --tailwind --eslint --app --src-dir --import-alias \"@/*\" --use-npm)",
+      "Bash(cp -r /c/reglife-cs/* /c/REGLIFE_CS/)",
+      "Bash(cp -r /c/reglife-cs/.* /c/REGLIFE_CS/)",
+      "Bash(rm -rf /c/reglife-cs)"
+    ]
+  }
+}

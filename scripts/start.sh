@@ -85,6 +85,20 @@ async function run() {
       await appClient.query('CREATE TABLE IF NOT EXISTS \"_prisma_migrations\" (\"id\" VARCHAR(36) NOT NULL, \"checksum\" VARCHAR(64) NOT NULL, \"finished_at\" TIMESTAMPTZ, \"migration_name\" VARCHAR(255) NOT NULL, \"logs\" TEXT, \"rolled_back_at\" TIMESTAMPTZ, \"started_at\" TIMESTAMPTZ NOT NULL DEFAULT now(), \"applied_steps_count\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"))').catch(() => {});
       await appClient.query(\"INSERT INTO \\\"_prisma_migrations\\\" (id, checksum, finished_at, migration_name, applied_steps_count) VALUES (gen_random_uuid(), 'manual', now(), '0001_init', 1)\").catch(() => {});
     }
+
+    // Step 3: Run incremental migrations (idempotent — safe to run every boot)
+    const migrations = [
+      { name: '0002_enrollment_member_group', file: path.join(__dirname, 'prisma', 'migrations', '0002_enrollment_member_group', 'migration.sql') },
+    ];
+    for (const m of migrations) {
+      try {
+        const sql = fs.readFileSync(m.file, 'utf8');
+        await appClient.query(sql);
+        console.log('Migration ' + m.name + ' applied (or already up to date)');
+      } catch(e) {
+        console.error('Migration ' + m.name + ' error:', e.message);
+      }
+    }
   } catch(e) {
     console.error('Migration error:', e.message);
     // Show the first part of the error for debugging
