@@ -55,9 +55,9 @@ export async function GET() {
       ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`
       : null;
 
-    // All text channels (type 0 = GUILD_TEXT, type 5 = GUILD_ANNOUNCEMENT)
+    // All text/announcement/forum channels
     const textChannels = (allChannels as any[])
-      .filter((c) => c.type === 0 || c.type === 5)
+      .filter((c) => c.type === 0 || c.type === 5 || c.type === 15) // TEXT, ANNOUNCEMENT, FORUM
       .map((c) => ({
         id: c.id,
         name: c.name as string,
@@ -70,6 +70,27 @@ export async function GET() {
     const monitored = channelIds.length > 0
       ? channelIds
       : textChannels.slice(0, 5).map((c) => c.id);
+
+    // Pre-populate monitored channels that aren't in textChannels yet
+    // (e.g. restricted channels the bot can see via direct access but not the guild list)
+    const channelErrors: Record<string, string> = {};
+    for (const channelId of monitored) {
+      if (!textChannels.find((c) => c.id === channelId)) {
+        try {
+          const chInfo = await discordFetch(`/channels/${channelId}`, token);
+          textChannels.push({
+            id: channelId,
+            name: chInfo.name || channelId,
+            type: chInfo.type,
+            messageCount: 0,
+            lastActivity: null,
+          });
+        } catch (err) {
+          channelErrors[channelId] = String(err);
+          console.warn(`Discord: cannot access channel ${channelId}:`, err);
+        }
+      }
+    }
 
     const recentActivity: {
       id: string;
@@ -89,31 +110,17 @@ export async function GET() {
     // Fetch up to 100 messages per monitored channel
     await Promise.allSettled(
       monitored.map(async (channelId) => {
+        // Skip channels we already know we can't access
+        if (channelErrors[channelId]) return;
+
         try {
           const messages = await discordFetch(
             `/channels/${channelId}/messages?limit=100`,
             token
           );
 
-          // Find matching channel name (may not be in allChannels if bot lacks access)
           const ch = textChannels.find((c) => c.id === channelId);
-          let channelName = ch?.name || channelId;
-
-          // Try to resolve channel name if not found
-          if (!ch) {
-            try {
-              const chInfo = await discordFetch(`/channels/${channelId}`, token);
-              channelName = chInfo.name || channelId;
-              // Add it to textChannels
-              textChannels.push({
-                id: channelId,
-                name: channelName,
-                type: chInfo.type,
-                messageCount: 0,
-                lastActivity: null,
-              });
-            } catch { /* ignore */ }
-          }
+          const channelName = ch?.name || channelId;
 
           for (const msg of messages as any[]) {
             // Only user messages (type 0 = DEFAULT, 19 = REPLY)
@@ -190,6 +197,8 @@ export async function GET() {
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-7);
 
+    const hasChannelErrors = Object.keys(channelErrors).length > 0;
+
     return NextResponse.json({
       connected: true,
       guild: {
@@ -207,6 +216,11 @@ export async function GET() {
       recentActivity: recentActivity.slice(0, 30),
       topMembers,
       dailyMessages,
+      // Diagnostics — shown in UI if there are access errors
+      channelErrors: hasChannelErrors ? channelErrors : undefined,
+      warning: hasChannelErrors
+        ? `Bot sem acesso a ${Object.keys(channelErrors).length} canal(is). Adicione o bot nas permissões do canal no Discord.`
+        : undefined,
     });
   } catch (error) {
     console.error("Discord stats error:", error);

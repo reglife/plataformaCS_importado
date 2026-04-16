@@ -32,6 +32,8 @@ interface DiscordStats {
   topMembers: DiscordMember[];
   dailyMessages: { date: string; count: number }[];
   error?: string;
+  warning?: string;
+  channelErrors?: Record<string, string>;
 }
 
 interface DiscordChannel {
@@ -154,10 +156,32 @@ export default function DiscordPage() {
     );
   }
 
-  const { guild, channels, recentActivity, topMembers } = stats!;
+  const { guild, channels, recentActivity, topMembers, warning, channelErrors } = stats!;
 
   return (
     <div className="space-y-6 pb-6">
+      {/* Warning: canal sem permissão */}
+      {warning && (
+        <div className="flex items-start gap-3 rounded-xl border border-warning-500/30 bg-warning-500/8 px-4 py-3">
+          <AlertCircle className="h-4 w-4 text-warning-500 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-warning-400">{warning}</p>
+            {channelErrors && (
+              <div className="mt-1.5 space-y-1">
+                {Object.entries(channelErrors).map(([id, err]) => (
+                  <p key={id} className="text-[11px] text-neutral-500 font-mono">
+                    Canal <span className="text-warning-500">{id}</span>: {err.replace("Error: Discord API ", "HTTP ")}
+                  </p>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-neutral-500 mt-2">
+              No Discord: clique com botão direito no canal → <strong>Editar Canal</strong> → <strong>Permissões</strong> → adicione o bot com <strong>Ver canal</strong> + <strong>Ver histórico de mensagens</strong>
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Server info banner */}
       {guild && (
         <div className="flex items-center gap-4 rounded-xl border border-[#5865F2]/20 bg-[#5865F2]/5 px-5 py-4">
