@@ -1,95 +1,142 @@
 import { NextResponse } from "next/server";
 
-const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
-const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
+function getToken() { return process.env.DISCORD_BOT_TOKEN || ""; }
+function getGuildId() { return process.env.DISCORD_GUILD_ID || ""; }
+function getChannelIds(): string[] {
+  const raw = process.env.DISCORD_CHANNEL_IDS || "";
+  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+}
 
-async function discordFetch(path: string) {
+async function discordFetch(path: string, token: string) {
   const res = await fetch(`https://discord.com/api/v10${path}`, {
     headers: {
-      Authorization: `Bot ${DISCORD_BOT_TOKEN}`,
+      Authorization: `Bot ${token}`,
       "Content-Type": "application/json",
     },
-    next: { revalidate: 60 }, // cache 60s
+    // No Next.js cache — always fresh data
+    cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`Discord API ${res.status}: ${await res.text().catch(() => "")}`);
+    const text = await res.text().catch(() => "");
+    throw new Error(`Discord API ${res.status} ${path}: ${text.slice(0, 200)}`);
   }
   return res.json();
 }
 
+const EMPTY = {
+  connected: false,
+  guild: null,
+  channels: [],
+  recentActivity: [],
+  topMembers: [],
+  dailyMessages: [],
+};
+
 export async function GET() {
-  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) {
+  const token = getToken();
+  const guildId = getGuildId();
+  const channelIds = getChannelIds();
+
+  if (!token || !guildId) {
     return NextResponse.json({
-      connected: false,
-      guild: null,
-      channels: [],
-      recentActivity: [],
-      topMembers: [],
-      dailyMessages: [],
+      ...EMPTY,
       error: "DISCORD_BOT_TOKEN ou DISCORD_GUILD_ID não configurados",
     });
   }
 
   try {
-    // Fetch guild with approximate member counts
-    const [guild, channels] = await Promise.all([
-      discordFetch(`/guilds/${DISCORD_GUILD_ID}?with_counts=true`),
-      discordFetch(`/guilds/${DISCORD_GUILD_ID}/channels`),
+    // Guild info + all channels in parallel
+    const [guild, allChannels] = await Promise.all([
+      discordFetch(`/guilds/${guildId}?with_counts=true`, token),
+      discordFetch(`/guilds/${guildId}/channels`, token),
     ]);
 
-    // Build icon URL
     const iconUrl = guild.icon
       ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`
       : null;
 
-    // Filter text channels only
-    const textChannels = (channels as any[])
-      .filter((c) => c.type === 0) // GUILD_TEXT
+    // All text channels (type 0 = GUILD_TEXT, type 5 = GUILD_ANNOUNCEMENT)
+    const textChannels = (allChannels as any[])
+      .filter((c) => c.type === 0 || c.type === 5)
       .map((c) => ({
         id: c.id,
-        name: c.name,
-        type: c.type,
+        name: c.name as string,
+        type: c.type as number,
         messageCount: 0,
         lastActivity: null as string | null,
       }));
 
-    // Fetch recent messages from the most visible text channels (up to 5)
-    const monitoredChannelIds = process.env.DISCORD_CHANNEL_IDS
-      ? process.env.DISCORD_CHANNEL_IDS.split(",").map((s) => s.trim())
+    // Decide which channels to pull messages from
+    const monitored = channelIds.length > 0
+      ? channelIds
       : textChannels.slice(0, 5).map((c) => c.id);
 
-    const recentActivity: any[] = [];
-    const authorMessageCount: Record<string, { count: number; displayName: string; avatar: string | null }> = {};
+    const recentActivity: {
+      id: string;
+      content: string;
+      author: string;
+      authorAvatar: string | null;
+      channelName: string;
+      timestamp: string;
+    }[] = [];
 
+    const authorCount: Record<string, {
+      count: number;
+      displayName: string;
+      avatar: string | null;
+    }> = {};
+
+    // Fetch up to 100 messages per monitored channel
     await Promise.allSettled(
-      monitoredChannelIds.map(async (channelId) => {
+      monitored.map(async (channelId) => {
         try {
           const messages = await discordFetch(
-            `/channels/${channelId}/messages?limit=50`
+            `/channels/${channelId}/messages?limit=100`,
+            token
           );
+
+          // Find matching channel name (may not be in allChannels if bot lacks access)
           const ch = textChannels.find((c) => c.id === channelId);
+          let channelName = ch?.name || channelId;
+
+          // Try to resolve channel name if not found
+          if (!ch) {
+            try {
+              const chInfo = await discordFetch(`/channels/${channelId}`, token);
+              channelName = chInfo.name || channelId;
+              // Add it to textChannels
+              textChannels.push({
+                id: channelId,
+                name: channelName,
+                type: chInfo.type,
+                messageCount: 0,
+                lastActivity: null,
+              });
+            } catch { /* ignore */ }
+          }
 
           for (const msg of messages as any[]) {
-            if (msg.type !== 0 && msg.type !== 19) continue; // only normal + reply messages
-            if (!msg.content?.trim()) continue;
+            // Only user messages (type 0 = DEFAULT, 19 = REPLY)
+            if (msg.type !== 0 && msg.type !== 19) continue;
+            const content = (msg.content || "").trim();
+            if (!content) continue;
 
-            // Add to recent activity
             recentActivity.push({
               id: msg.id,
-              content: msg.content.slice(0, 150),
-              author: msg.author?.global_name || msg.author?.username || "Desconhecido",
+              content: content.slice(0, 200),
+              author: msg.author?.global_name || msg.author?.username || "?",
               authorAvatar: msg.author?.avatar
                 ? `https://cdn.discordapp.com/avatars/${msg.author.id}/${msg.author.avatar}.png?size=32`
                 : null,
-              channelName: ch?.name || channelId,
+              channelName,
               timestamp: msg.timestamp,
             });
 
-            // Count per author
-            const authorId = msg.author?.id;
-            if (authorId) {
-              if (!authorMessageCount[authorId]) {
-                authorMessageCount[authorId] = {
+            // Per-author count
+            const aid = msg.author?.id;
+            if (aid) {
+              if (!authorCount[aid]) {
+                authorCount[aid] = {
                   count: 0,
                   displayName: msg.author?.global_name || msg.author?.username || "?",
                   avatar: msg.author?.avatar
@@ -97,43 +144,42 @@ export async function GET() {
                     : null,
                 };
               }
-              authorMessageCount[authorId].count++;
+              authorCount[aid].count++;
             }
 
-            // Update channel message count
-            if (ch) ch.messageCount++;
+            // Channel message count
+            const chEntry = textChannels.find((c) => c.id === channelId);
+            if (chEntry) {
+              chEntry.messageCount++;
+              if (!chEntry.lastActivity) chEntry.lastActivity = msg.timestamp;
+            }
           }
-
-          // Last activity from first message
-          if ((messages as any[]).length > 0 && ch) {
-            ch.lastActivity = (messages as any[])[0].timestamp;
-          }
-        } catch {
-          // ignore per-channel errors
+        } catch (err) {
+          console.warn(`Discord: failed to fetch channel ${channelId}:`, err);
         }
       })
     );
 
-    // Sort recent activity by timestamp desc
+    // Sort activity newest first
     recentActivity.sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
 
-    // Build top members
-    const topMembers = Object.entries(authorMessageCount)
-      .map(([id, data]) => ({
+    // Top members by message count
+    const topMembers = Object.entries(authorCount)
+      .map(([id, d]) => ({
         id,
-        username: data.displayName,
-        displayName: data.displayName,
-        avatar: data.avatar,
-        messageCount: data.count,
+        username: d.displayName,
+        displayName: d.displayName,
+        avatar: d.avatar,
+        messageCount: d.count,
         joinedAt: "",
         roles: [],
       }))
       .sort((a, b) => b.messageCount - a.messageCount)
       .slice(0, 10);
 
-    // Daily message counts (rough estimate from recent activity)
+    // Daily message buckets (last 7 days from fetched messages)
     const dailyMap: Record<string, number> = {};
     for (const msg of recentActivity) {
       const day = msg.timestamp.slice(0, 10);
@@ -150,29 +196,23 @@ export async function GET() {
         id: guild.id,
         name: guild.name,
         iconUrl,
-        memberCount: guild.approximate_member_count || guild.member_count || 0,
-        onlineCount: guild.approximate_presence_count || 0,
+        memberCount: guild.approximate_member_count ?? guild.member_count ?? 0,
+        onlineCount: guild.approximate_presence_count ?? 0,
         channelCount: textChannels.length,
-        boostLevel: guild.premium_tier || 0,
+        boostLevel: guild.premium_tier ?? 0,
       },
-      channels: textChannels.filter((c) => c.messageCount > 0 || monitoredChannelIds.includes(c.id)),
-      recentActivity: recentActivity.slice(0, 20),
+      channels: textChannels
+        .filter((c) => monitored.includes(c.id) || c.messageCount > 0)
+        .sort((a, b) => b.messageCount - a.messageCount),
+      recentActivity: recentActivity.slice(0, 30),
       topMembers,
       dailyMessages,
     });
   } catch (error) {
     console.error("Discord stats error:", error);
     return NextResponse.json(
-      {
-        connected: false,
-        guild: null,
-        channels: [],
-        recentActivity: [],
-        topMembers: [],
-        dailyMessages: [],
-        error: String(error),
-      },
-      { status: 200 } // return 200 so frontend doesn't break
+      { ...EMPTY, error: String(error) },
+      { status: 200 }
     );
   }
 }
