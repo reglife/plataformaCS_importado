@@ -12,9 +12,13 @@ import {
   ClipboardList,
   BarChart3,
   Bell,
+  TrendingUp,
+  MessageSquare,
+  BookOpen,
+  ChevronRight,
 } from "lucide-react";
 
-const navItems = [
+const mainNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/students", label: "Alunos", icon: Users },
   { href: "/team", label: "Time CS", icon: UserCheck },
@@ -25,8 +29,14 @@ const navItems = [
   { href: "/notifications", label: "Notificacoes", icon: Bell },
 ];
 
+const engajamentoNav = [
+  { href: "/engajamento/discord", label: "Discord", icon: MessageSquare },
+  { href: "/engajamento/curseduca", label: "Curseduca", icon: BookOpen },
+];
+
 export function Sidebar() {
   const pathname = usePathname();
+  const isEngajamento = pathname.startsWith("/engajamento");
 
   return (
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-neutral-800/60 bg-background-secondary">
@@ -48,7 +58,7 @@ export function Sidebar() {
         <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-neutral-500">
           Menu
         </p>
-        {navItems.map((item) => {
+        {mainNav.map((item) => {
           const isActive = pathname === item.href ||
             (item.href !== "/" && pathname.startsWith(item.href));
 
@@ -74,6 +84,58 @@ export function Sidebar() {
             </Link>
           );
         })}
+
+        {/* Engajamento section */}
+        <div className="mt-2">
+          <p className="mb-1 mt-3 px-3 text-[10px] font-semibold uppercase tracking-widest text-neutral-500">
+            Engajamento
+          </p>
+
+          {/* Parent link */}
+          <Link
+            href="/engajamento"
+            className={cn(
+              "group flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-all duration-150",
+              isEngajamento
+                ? "bg-primary-500/10 text-primary-500"
+                : "text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
+            )}
+          >
+            <TrendingUp className={cn(
+              "h-[18px] w-[18px] transition-colors",
+              isEngajamento ? "text-primary-500" : "text-neutral-500 group-hover:text-neutral-300"
+            )} />
+            Engajamento
+            {isEngajamento && (
+              <div className="ml-auto h-1.5 w-1.5 rounded-full bg-primary-500" />
+            )}
+          </Link>
+
+          {/* Sub-items — visible always or only when active */}
+          <div className="ml-4 mt-0.5 space-y-0.5 border-l border-neutral-800/60 pl-2">
+            {engajamentoNav.map((item) => {
+              const isActive = pathname === item.href || pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-all duration-150",
+                    isActive
+                      ? "bg-primary-500/10 text-primary-500"
+                      : "text-neutral-500 hover:bg-neutral-800/40 hover:text-neutral-200"
+                  )}
+                >
+                  <item.icon className={cn(
+                    "h-3.5 w-3.5 transition-colors",
+                    isActive ? "text-primary-500" : "text-neutral-600 group-hover:text-neutral-400"
+                  )} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
       </nav>
 
       {/* Footer card */}
