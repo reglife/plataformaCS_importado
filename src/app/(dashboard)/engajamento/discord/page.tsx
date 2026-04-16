@@ -50,6 +50,7 @@ interface DiscordMessage {
   author: string;
   authorAvatar: string | null;
   channelName: string;
+  threadName?: string;
   timestamp: string;
 }
 
@@ -316,6 +317,9 @@ export default function DiscordPage() {
                         <span className="text-[9px] text-neutral-600">em</span>
                         <span className="text-[9px] text-neutral-500 flex items-center gap-0.5">
                           <Hash className="h-2.5 w-2.5" />{msg.channelName}
+                          {msg.threadName && (
+                            <span className="text-neutral-600"> › <span className="text-neutral-400">{msg.threadName}</span></span>
+                          )}
                         </span>
                         <span className="text-[9px] text-neutral-600 ml-auto flex-shrink-0">
                           {timeAgo(msg.timestamp)}
