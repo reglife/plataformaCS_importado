@@ -12,7 +12,9 @@ import {
   AlertCircle,
   Crown,
   Circle,
+  Zap,
 } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 
@@ -218,9 +220,17 @@ export default function DiscordPage() {
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-success-500">
-            <div className="h-1.5 w-1.5 rounded-full bg-success-500 animate-pulse" />
-            Conectado
+          <div className="flex items-center gap-3">
+            <Link
+              href="/engajamento/discord/automacoes"
+              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium bg-warning-500/15 text-warning-500 border border-warning-500/30 hover:bg-warning-500/25 transition-colors"
+            >
+              <Zap className="h-3.5 w-3.5" /> Automações WhatsApp
+            </Link>
+            <div className="flex items-center gap-1.5 text-[11px] text-success-500">
+              <div className="h-1.5 w-1.5 rounded-full bg-success-500 animate-pulse" />
+              Conectado
+            </div>
           </div>
         </div>
       )}

@@ -315,3 +315,49 @@ enum NotificationType {
   SUCCESS_ALERT
   SYSTEM
 }
+
+// ==================== DISCORD AUTOMATIONS ====================
+
+model DiscordAutomation {
+  id              String   @id @default(cuid())
+  name            String
+  channelId       String   @map("channel_id")
+  channelName     String?  @map("channel_name")
+  isActive        Boolean  @default(true)
+
+  // Regex ou palavra-chave para filtrar mensagens (opcional — vazio = todas)
+  triggerKeyword  String?  @map("trigger_keyword")
+
+  // Template da mensagem WhatsApp. Suporta: {{autor}}, {{conteudo}}, {{canal}}, {{thread}}
+  whatsappTemplate String  @map("whatsapp_template")
+
+  // ID da última mensagem Discord processada (evita duplicatas)
+  lastMessageId   String?  @map("last_message_id")
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  logs            DiscordAutomationLog[]
+
+  @@map("discord_automations")
+}
+
+model DiscordAutomationLog {
+  id              String   @id @default(cuid())
+  automationId    String   @map("automation_id")
+  automation      DiscordAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  discordMsgId    String   @map("discord_msg_id")
+  discordAuthor   String   @map("discord_author")
+  discordContent  String   @map("discord_content")
+  threadName      String?  @map("thread_name")
+  phoneExtracted  String?  @map("phone_extracted")
+
+  whatsappSent    Boolean  @default(false) @map("whatsapp_sent")
+  sentAt          DateTime? @map("sent_at")
+  error           String?
+
+  createdAt       DateTime @default(now())
+
+  @@index([automationId])
+  @@map("discord_automation_logs")
+}
