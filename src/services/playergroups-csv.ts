@@ -31,11 +31,26 @@ export interface PlayerGroup {
   nicks: { site: string; nick: string }[];
 }
 
+export interface SkippedGroup {
+  playergroup: string;
+  nome_jogador: string;
+}
+
 export interface ProcessResult {
   sucessos: SuccessRow[];
   erros: ErrorRow[];
   playergroups: PlayerGroup[];
+  skipped: SkippedGroup[];
   truncated: boolean;
+}
+
+export interface ProcessOptions {
+  /**
+   * Conjunto de nicknames de playergroups que ja existem no banco.
+   * Linhas cujo playergroup esta neste set sao puladas (nao chamam SharkScope
+   * e nao entram em `playergroups`) e adicionadas em `skipped`.
+   */
+  existingPlayergroups?: Set<string>;
 }
 
 interface ParsedCsv {
@@ -105,9 +120,34 @@ function isBlank(v: string | undefined): boolean {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export async function processPlayergroups(
+/**
+ * Faz parsing do CSV e retorna apenas os nomes dos playergroups (`<Prefixo><suffix>`)
+ * que apareceriam no resultado. Usado para consulta de duplicatas no banco antes
+ * de chamar SharkScope. Nao chama nada externo.
+ */
+export function extractCandidatePlayergroups(
   csvText: string,
   suffix: string
+): string[] {
+  const parsed = parseCsv(csvText);
+  if (parsed.headers.length < 3) return [];
+
+  let rows = parsed.rows;
+  if (rows.length > MAX_ROWS) rows = rows.slice(0, MAX_ROWS);
+
+  const set = new Set<string>();
+  for (const row of rows) {
+    const prefixo = (row[1] ?? "").trim();
+    if (isBlank(prefixo)) continue;
+    set.add(`${prefixo}${suffix}`);
+  }
+  return Array.from(set);
+}
+
+export async function processPlayergroups(
+  csvText: string,
+  suffix: string,
+  options: ProcessOptions = {}
 ): Promise<ProcessResult> {
   const parsed = parseCsv(csvText);
 
@@ -125,9 +165,11 @@ export async function processPlayergroups(
     truncated = true;
   }
 
+  const existing = options.existingPlayergroups ?? new Set<string>();
   const sucessos: SuccessRow[] = [];
   const erros: ErrorRow[] = [];
   const groups = new Map<string, PlayerGroup>();
+  const skippedMap = new Map<string, SkippedGroup>();
 
   for (let i = 0; i < rows.length; i += 1) {
     if (i % 10 === 0) await sleep(10);
@@ -139,6 +181,13 @@ export async function processPlayergroups(
     if (isBlank(prefixo)) continue;
 
     const playergroup = `${prefixo}${suffix}`;
+
+    if (existing.has(playergroup)) {
+      if (!skippedMap.has(playergroup)) {
+        skippedMap.set(playergroup, { playergroup, nome_jogador: nome });
+      }
+      continue;
+    }
 
     if (!groups.has(playergroup)) {
       groups.set(playergroup, {
@@ -176,6 +225,7 @@ export async function processPlayergroups(
     sucessos,
     erros,
     playergroups: Array.from(groups.values()),
+    skipped: Array.from(skippedMap.values()),
     truncated,
   };
 }

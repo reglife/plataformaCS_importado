@@ -44,6 +44,30 @@ export async function getExistingPlayerNames(
   return res.rows.map((r) => r.name);
 }
 
+/**
+ * Retorna o subconjunto de nicknames que ja existem na tabela players,
+ * filtrando pela lista de candidatos. Usa pool implicito (nao precisa de cliente).
+ *
+ * Retorna `null` se o DB estiver inacessivel (caller decide se aborta ou segue sem dedup).
+ */
+export async function findExistingPlayergroupNicknames(
+  candidates: string[]
+): Promise<Set<string> | null> {
+  if (candidates.length === 0) return new Set();
+  try {
+    return await withRankingClient(async (client) => {
+      const res = await client.query<{ nickname: string }>(
+        "SELECT nickname FROM players WHERE nickname = ANY($1::text[])",
+        [candidates]
+      );
+      return new Set(res.rows.map((r) => r.nickname));
+    });
+  } catch (err) {
+    console.error("[ranking-db] findExistingPlayergroupNicknames failed:", err);
+    return null;
+  }
+}
+
 export function formatPlayerName(
   fullName: string | null | undefined,
   existingNames: string[]

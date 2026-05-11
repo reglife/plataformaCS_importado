@@ -11,6 +11,7 @@ import {
   Download,
   AlertTriangle,
   Database,
+  SkipForward,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,14 +24,22 @@ interface PlayerGroup {
   nicks: { site: string; nick: string }[];
 }
 
+interface SkippedGroup {
+  playergroup: string;
+  nome_jogador: string;
+}
+
 interface UploadResponse {
   success: boolean;
   error?: string;
   token?: string;
   playergroups?: PlayerGroup[];
+  skipped?: SkippedGroup[];
   total_success?: number;
   total_errors?: number;
+  total_skipped?: number;
   truncated?: boolean;
+  dedup_available?: boolean;
   download_success_url?: string;
   download_error_url?: string;
 }
@@ -316,7 +325,20 @@ Maria Souza,MS,maria_gg,,maria888,maria_winax`}
               </Card>
             )}
 
-            <div className="grid grid-cols-3 gap-4">
+            {result.dedup_available === false && (
+              <Card className="p-3 border-warning-500/40 bg-warning-500/10">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="h-4 w-4 text-warning-500 flex-shrink-0 mt-0.5" />
+                  <div className="text-xs text-warning-500">
+                    Nao foi possivel consultar o banco do Ranking para checar
+                    duplicatas. Playergroups que ja existem podem ter sido criados
+                    novamente na SharkScope.
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            <div className="grid grid-cols-4 gap-4">
               <Card className="p-4">
                 <div className="flex items-start justify-between">
                   <div>
@@ -356,7 +378,60 @@ Maria Souza,MS,maria_gg,,maria888,maria_winax`}
                   <Users2 className="h-5 w-5 text-primary-500" />
                 </div>
               </Card>
+              <Card className="p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">
+                      Ja existiam
+                    </p>
+                    <p
+                      className="text-2xl font-bold mt-1"
+                      style={{ color: "var(--color-warning-500, #f59e0b)" }}
+                    >
+                      {result.total_skipped ?? 0}
+                    </p>
+                  </div>
+                  <SkipForward className="h-5 w-5 text-warning-500" />
+                </div>
+              </Card>
             </div>
+
+            {(result.skipped?.length ?? 0) > 0 && (
+              <Card className="p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">
+                    Pulados (ja existiam no banco)
+                  </h3>
+                  <Badge variant="warning" className="text-[10px]">
+                    {result.skipped?.length} pulado
+                    {(result.skipped?.length ?? 0) === 1 ? "" : "s"}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-neutral-500 mb-3">
+                  Os playergroups abaixo nao foram criados na SharkScope porque
+                  ja constam na tabela <code>players</code> do Ranking. Se quiser
+                  recriar, remova manualmente do banco e rode o upload de novo.
+                </p>
+                <div className="max-h-[240px] overflow-y-auto space-y-1.5 pr-1">
+                  {result.skipped?.map((s) => (
+                    <div
+                      key={s.playergroup}
+                      className="flex items-center justify-between gap-3 border border-neutral-800/60 rounded-lg px-3 py-2 bg-neutral-900/40"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-warning-500 truncate">
+                          {s.playergroup}
+                        </p>
+                        <p className="text-xs text-neutral-400 truncate">
+                          {s.nome_jogador || "Sem nome"}
+                        </p>
+                      </div>
+                      <SkipForward className="h-4 w-4 text-warning-500 flex-shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
 
             <Card className="p-4">
               <div className="flex items-center justify-between mb-3">
