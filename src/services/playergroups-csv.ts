@@ -1,0 +1,204 @@
+import { addNickToPlayergroup } from "@/services/sharkscope";
+
+export const SITE_MAPPING: Record<string, string> = {
+  GGPoker: "GGNetwork",
+  "Chico Network": "Chico",
+  Winamax: "Winamax.fr",
+  "PokerStars ES": "PokerStars(FR-ES-PT)",
+  "888poker": "888Poker",
+  PokerStars: "PokerStars",
+  PartyPoker: "PartyPoker",
+  iPoker: "iPoker",
+  WPN: "WPN",
+};
+
+const MAX_ROWS = 1000;
+
+export interface SuccessRow {
+  grupo: string;
+  site: string;
+  nick: string;
+}
+
+export interface ErrorRow extends SuccessRow {
+  nome_jogador: string;
+  erro: string;
+}
+
+export interface PlayerGroup {
+  nome_jogador: string;
+  playergroup: string;
+  nicks: { site: string; nick: string }[];
+}
+
+export interface ProcessResult {
+  sucessos: SuccessRow[];
+  erros: ErrorRow[];
+  playergroups: PlayerGroup[];
+  truncated: boolean;
+}
+
+interface ParsedCsv {
+  headers: string[];
+  rows: string[][];
+}
+
+function detectSeparator(firstLine: string): string {
+  const semis = (firstLine.match(/;/g) || []).length;
+  const commas = (firstLine.match(/,/g) || []).length;
+  return semis > commas ? ";" : ",";
+}
+
+function parseCsvLine(line: string, sep: string): string[] {
+  const cells: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === sep) {
+      cells.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur);
+  return cells.map((c) => c.trim());
+}
+
+export function parseCsv(text: string): ParsedCsv {
+  // strip BOM
+  const normalized = text.replace(/^﻿/, "");
+  const lines = normalized
+    .split(/\r?\n/)
+    .map((l) => l)
+    .filter((l, idx, arr) => !(idx === arr.length - 1 && l.trim() === ""));
+
+  if (lines.length === 0) {
+    return { headers: [], rows: [] };
+  }
+
+  const sep = detectSeparator(lines[0]);
+  const headers = parseCsvLine(lines[0], sep);
+  const rows = lines.slice(1).map((l) => parseCsvLine(l, sep));
+  return { headers, rows };
+}
+
+function isBlank(v: string | undefined): boolean {
+  if (v === undefined) return true;
+  const s = v.trim().toLowerCase();
+  return s === "" || s === "0" || s === "nan";
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export async function processPlayergroups(
+  csvText: string,
+  suffix: string
+): Promise<ProcessResult> {
+  const parsed = parseCsv(csvText);
+
+  if (parsed.headers.length < 3) {
+    throw new Error(
+      "CSV invalido: precisa de pelo menos 3 colunas (Jogador, Prefixo, e ao menos 1 site)."
+    );
+  }
+
+  const siteHeaders = parsed.headers.slice(2);
+  let rows = parsed.rows;
+  let truncated = false;
+  if (rows.length > MAX_ROWS) {
+    rows = rows.slice(0, MAX_ROWS);
+    truncated = true;
+  }
+
+  const sucessos: SuccessRow[] = [];
+  const erros: ErrorRow[] = [];
+  const groups = new Map<string, PlayerGroup>();
+
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i % 10 === 0) await sleep(10);
+
+    const row = rows[i];
+    const nome = (row[0] ?? "").trim();
+    const prefixo = (row[1] ?? "").trim();
+
+    if (isBlank(prefixo)) continue;
+
+    const playergroup = `${prefixo}${suffix}`;
+
+    if (!groups.has(playergroup)) {
+      groups.set(playergroup, {
+        nome_jogador: nome,
+        playergroup,
+        nicks: [],
+      });
+    }
+    const group = groups.get(playergroup)!;
+
+    for (let c = 0; c < siteHeaders.length; c += 1) {
+      const siteOriginal = siteHeaders[c];
+      const nick = (row[c + 2] ?? "").trim();
+      if (isBlank(nick)) continue;
+
+      const siteMapped = SITE_MAPPING[siteOriginal] ?? siteOriginal;
+      const result = await addNickToPlayergroup(playergroup, siteMapped, nick);
+
+      if (result.success) {
+        sucessos.push({ grupo: playergroup, site: siteMapped, nick });
+        group.nicks.push({ site: siteMapped, nick });
+      } else {
+        erros.push({
+          grupo: playergroup,
+          site: siteMapped,
+          nick,
+          nome_jogador: nome,
+          erro: result.message,
+        });
+      }
+    }
+  }
+
+  return {
+    sucessos,
+    erros,
+    playergroups: Array.from(groups.values()),
+    truncated,
+  };
+}
+
+export function generateCsv<T extends object>(
+  rows: T[],
+  columns: (keyof T)[]
+): string {
+  const escape = (val: string) => {
+    if (val == null) return "";
+    const needsQuote = /[",\n\r;]/.test(val);
+    const escaped = val.replace(/"/g, '""');
+    return needsQuote ? `"${escaped}"` : escaped;
+  };
+
+  const header = columns.map((c) => escape(String(c))).join(",");
+  const body = rows
+    .map((r) =>
+      columns
+        .map((c) => escape(String(r[c] ?? "")))
+        .join(",")
+    )
+    .join("\n");
+
+  return body ? `${header}\n${body}\n` : `${header}\n`;
+}

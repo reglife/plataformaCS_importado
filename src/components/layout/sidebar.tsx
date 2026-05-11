@@ -16,6 +16,7 @@ import {
   MessageSquare,
   BookOpen,
   ChevronRight,
+  Users2,
 } from "lucide-react";
 
 const mainNav = [
@@ -27,6 +28,7 @@ const mainNav = [
   { href: "/messages", label: "WhatsApp", icon: MessageCircle },
   { href: "/reports", label: "Relatorios", icon: BarChart3 },
   { href: "/notifications", label: "Notificacoes", icon: Bell },
+  { href: "/atualiza-playergroups", label: "PlayerGroups", icon: Users2 },
 ];
 
 const engajamentoNav = [
