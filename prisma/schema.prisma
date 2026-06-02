@@ -109,6 +109,7 @@ model Enrollment {
   memberGroup     String?  @map("member_group")  // turma name from Curseduca
   enrolledAt      DateTime @default(now())
   expiresAt       DateTime?
+  statusChanges   EnrollmentStatusChange[]
 
   @@index([studentId])
   @@index([memberGroup])
@@ -360,4 +361,22 @@ model DiscordAutomationLog {
 
   @@index([automationId])
   @@map("discord_automation_logs")
+}
+
+model EnrollmentStatusChange {
+  id              String     @id @default(cuid())
+  enrollmentId    String     @map("enrollment_id")
+  enrollment      Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  studentId       String     @map("student_id")
+  memberGroup     String?    @map("member_group")
+  fromStatus      String?    @map("from_status")
+  toStatus        String     @map("to_status")
+  expiresAtBefore DateTime?  @map("expires_at_before")
+  expiresAtAfter  DateTime?  @map("expires_at_after")
+  changedAt       DateTime   @default(now()) @map("changed_at")
+
+  @@index([changedAt])
+  @@index([memberGroup, changedAt])
+  @@index([fromStatus, toStatus, changedAt])
+  @@map("enrollment_status_changes")
 }
