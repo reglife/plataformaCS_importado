@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     const results = {
       dedup: { merged: 0, removed: 0 },
       curseduca: { imported: 0, updated: 0, skipped: 0, errors: 0, total: 0, firstErrors: [] as string[] },
-      enrollments: { imported: 0, updated: 0, errors: 0, firstErrors: [] as string[] },
+      enrollments: { imported: 0, updated: 0, errors: 0, transitions: 0, firstErrors: [] as string[] },
       clint: { linked: 0, errors: 0 },
       distribution: { assigned: 0 },
     };
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
       console.error("[Sync] Enrollment iteration failed:", err);
     }
 
-    console.log(`[Sync] Step 2 done: ${results.enrollments.imported} imported, ${results.enrollments.updated} updated`);
+    console.log(`[Sync] Step 2 done: ${results.enrollments.imported} imported, ${results.enrollments.updated} updated, ${results.enrollments.transitions} transitions logged`);
 
     // ========== STEP 2.5: Derive student status from enrollments ==========
     // A student is ACTIVE only if they have at least one enrollment "em andamento" (situation=ACTIVE)
@@ -457,7 +457,7 @@ async function syncMemberTags(studentId: string, tags: CursEducaMember["tags"]) 
 
 async function syncEnrollment(
   enrollment: CursEducaEnrollment,
-  results: { enrollments: { imported: number; updated: number; errors: number } }
+  results: { enrollments: { imported: number; updated: number; errors: number; transitions: number } }
 ) {
   const cursEducaEnrollId = String(enrollment.id);
   const memberEmail = enrollment.member?.email?.toLowerCase().trim();
@@ -485,7 +485,7 @@ async function syncEnrollmentForStudent(
   studentId: string,
   enrollment: CursEducaEnrollment,
   cursEducaEnrollId: string,
-  results: { enrollments: { imported: number; updated: number; errors: number } }
+  results: { enrollments: { imported: number; updated: number; errors: number; transitions: number } }
 ) {
   const existing = await prisma.enrollment.findFirst({
     where: { cursEducaEnrollId },
@@ -504,7 +504,23 @@ async function syncEnrollmentForStudent(
   };
 
   if (existing) {
+    const statusChanged = existing.situation !== data.situation;
     await prisma.enrollment.update({ where: { id: existing.id }, data });
+
+    if (statusChanged) {
+      await prisma.enrollmentStatusChange.create({
+        data: {
+          enrollmentId: existing.id,
+          studentId,
+          memberGroup: data.memberGroup,
+          fromStatus: existing.situation,
+          toStatus: data.situation,
+          expiresAtBefore: existing.expiresAt,
+          expiresAtAfter: data.expiresAt,
+        },
+      });
+      results.enrollments.transitions++;
+    }
     results.enrollments.updated++;
   } else {
     await prisma.enrollment.create({
