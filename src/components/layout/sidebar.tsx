@@ -17,11 +17,13 @@ import {
   BookOpen,
   ChevronRight,
   Users2,
+  RefreshCw,
 } from "lucide-react";
 
 const mainNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/students", label: "Alunos", icon: Users },
+  { href: "/enrollments/transitions", label: "Renovacoes", icon: RefreshCw },
   { href: "/team", label: "Time CS", icon: UserCheck },
   { href: "/tasks", label: "Tarefas", icon: ClipboardList },
   { href: "/success-cases", label: "Casos de Sucesso", icon: Trophy },
