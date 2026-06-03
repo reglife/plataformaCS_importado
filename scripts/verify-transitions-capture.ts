@@ -69,16 +69,13 @@ async function main() {
     }
 
     if (events.length !== 2) {
-      console.error("FALHOU: esperava 2 eventos");
-      process.exit(1);
+      throw new Error("FALHOU: esperava 2 eventos");
     }
     if (events[0].fromStatus !== "ACTIVE" || events[0].toStatus !== "EXPIRED") {
-      console.error("FALHOU: primeiro evento incorreto");
-      process.exit(1);
+      throw new Error("FALHOU: primeiro evento incorreto");
     }
     if (events[1].fromStatus !== "EXPIRED" || events[1].toStatus !== "ACTIVE") {
-      console.error("FALHOU: segundo evento incorreto");
-      process.exit(1);
+      throw new Error("FALHOU: segundo evento incorreto");
     }
     console.log("OK");
   } finally {
