@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { loadSummary, dateRange } from "@/lib/transitions";
-import { subDays, endOfDay, startOfDay } from "date-fns";
+import { loadSummary, dateRange, localRangeDaysBack } from "@/lib/transitions";
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
-    const today = new Date();
-    const defaultFrom = startOfDay(subDays(today, 29));
-    const defaultTo   = endOfDay(today);
+    const { from: defaultFrom, to: defaultTo } = localRangeDaysBack(29);
 
     const fromParam = searchParams.get("from");
     const toParam   = searchParams.get("to");

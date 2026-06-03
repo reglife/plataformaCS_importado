@@ -17,7 +17,7 @@ type EventRow = {
   changedAt: string;
   student: { id: string; name: string; email: string; phone: string | null };
   enrollment: { id: string; contentName: string; memberGroup: string | null };
-  fromStatus: string;
+  fromStatus: string | null;
   toStatus: string;
   expiresAtBefore: string | null;
   expiresAtAfter: string | null;

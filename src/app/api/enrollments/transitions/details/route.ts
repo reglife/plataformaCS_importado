@@ -66,11 +66,13 @@ export async function GET(req: NextRequest) {
         student: student
           ? { id: student.id, name: student.name, email: student.email, phone: student.phone }
           : { id: ev.studentId, name: "(aluno removido)", email: "", phone: null },
-        enrollment: {
-          id: ev.enrollment.id,
-          contentName: ev.enrollment.contentName,
-          memberGroup: ev.enrollment.memberGroup,
-        },
+        enrollment: ev.enrollment
+          ? {
+              id: ev.enrollment.id,
+              contentName: ev.enrollment.contentName,
+              memberGroup: ev.enrollment.memberGroup,
+            }
+          : { id: "", contentName: "(matricula removida)", memberGroup: null },
         fromStatus: ev.fromStatus,
         toStatus: ev.toStatus,
         expiresAtBefore: ev.expiresAtBefore?.toISOString() ?? null,

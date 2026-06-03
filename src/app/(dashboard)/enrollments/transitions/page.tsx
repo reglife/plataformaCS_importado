@@ -2,17 +2,15 @@ import { TransitionsFilters } from "@/components/transitions/TransitionsFilters"
 import { TransitionsKpiCards } from "@/components/transitions/TransitionsKpiCards";
 import { TransitionsChart } from "@/components/transitions/TransitionsChart";
 import { TransitionsTable } from "@/components/transitions/TransitionsTable";
-import { loadSummary } from "@/lib/transitions";
-import { subDays, endOfDay, startOfDay, format, parseISO } from "date-fns";
+import { loadSummary, localRangeDaysBack } from "@/lib/transitions";
+import { format, parseISO } from "date-fns";
 
 export const dynamic = "force-dynamic";
 
 function resolveRange(period: string) {
-  const today = new Date();
-  const to = endOfDay(today);
   const map: Record<string, number> = { today: 0, "7d": 6, "30d": 29, "90d": 89 };
   const days = map[period] ?? 29;
-  return { from: startOfDay(subDays(today, days)), to };
+  return localRangeDaysBack(days);
 }
 
 export default async function TransitionsPage({

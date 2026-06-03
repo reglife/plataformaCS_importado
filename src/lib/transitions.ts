@@ -123,6 +123,25 @@ export function dateRange(fromIso: string, toIso: string): { from: Date; to: Dat
   return { from: parseISO(fromIso), to: parseISO(toIso) };
 }
 
+/**
+ * Date range para "ultimos N dias" no fuso de Sao Paulo, terminando no final
+ * do dia LOCAL atual. Usar isto em vez de subDays/startOfDay/endOfDay (que
+ * usam o TZ do servidor) garante consistencia com aggregateDaily.
+ *
+ * daysBack=0 -> apenas hoje (range cobre 00:00 -> 23:59:59 SP).
+ * daysBack=29 -> ultimos 30 dias.
+ */
+export function localRangeDaysBack(daysBack: number): { from: Date; to: Date } {
+  const todayLocal = toLocalDateString(new Date());
+  // todayLocal -> YYYY-MM-DD em SP. Convertemos para Date com offset explicito.
+  const to = parseISO(`${todayLocal}T23:59:59.999-03:00`);
+  // Subtrai dias usando aritmetica simples em ms (sem DST em SP, e seguro).
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const fromMs = parseISO(`${todayLocal}T00:00:00.000-03:00`).getTime() - daysBack * DAY_MS;
+  const from = new Date(fromMs);
+  return { from, to };
+}
+
 // =====================================================================
 // loadSummary: executa a query + agregacao. Usado tanto pelo endpoint
 // /summary quanto diretamente pela pagina (evita fetch self-loop).
