@@ -47,41 +47,72 @@ export async function GET(req: NextRequest) {
 
     // Buscar dados dos alunos em uma query (evita N+1)
     const studentIds = Array.from(new Set(events.map((e) => e.studentId)));
-    const students = await prisma.student.findMany({
+    const studentRows = await prisma.student.findMany({
       where: { id: { in: studentIds } },
       select: { id: true, name: true, email: true, phone: true },
     });
-    const studentMap = new Map(students.map((s) => [s.id, s]));
+    const studentMap = new Map(studentRows.map((s) => [s.id, s]));
 
-    const out = events.map((ev) => {
+    // Agrupa por aluno. Cada aluno vira uma entrada com as N matriculas
+    // que tiveram a transicao no dia. Garante contagem unica de pessoas.
+    type EnrollmentDetail = {
+      enrollmentId: string;
+      contentName: string;
+      memberGroup: string | null;
+      changedAt: string;
+      expiresAtBefore: string | null;
+      expiresAtAfter: string | null;
+      daysExpiredBefore: number | null;
+    };
+    type StudentGroup = {
+      student: { id: string; name: string; email: string; phone: string | null };
+      enrollments: EnrollmentDetail[];
+    };
+
+    const grouped = new Map<string, StudentGroup>();
+
+    for (const ev of events) {
       const daysExpiredBefore =
         ev.fromStatus === "EXPIRED" && ev.toStatus === "ACTIVE" && ev.expiresAtBefore
           ? Math.max(0, Math.floor((ev.changedAt.getTime() - ev.expiresAtBefore.getTime()) / ONE_DAY_MS))
           : null;
 
-      const student = studentMap.get(ev.studentId);
-
-      return {
+      const detail: EnrollmentDetail = {
+        enrollmentId: ev.enrollment?.id ?? "",
+        contentName: ev.enrollment?.contentName ?? "(matricula removida)",
+        memberGroup: ev.enrollment?.memberGroup ?? null,
         changedAt: ev.changedAt.toISOString(),
-        student: student
-          ? { id: student.id, name: student.name, email: student.email, phone: student.phone }
-          : { id: ev.studentId, name: "(aluno removido)", email: "", phone: null },
-        enrollment: ev.enrollment
-          ? {
-              id: ev.enrollment.id,
-              contentName: ev.enrollment.contentName,
-              memberGroup: ev.enrollment.memberGroup,
-            }
-          : { id: "", contentName: "(matricula removida)", memberGroup: null },
-        fromStatus: ev.fromStatus,
-        toStatus: ev.toStatus,
         expiresAtBefore: ev.expiresAtBefore?.toISOString() ?? null,
         expiresAtAfter:  ev.expiresAtAfter?.toISOString() ?? null,
         daysExpiredBefore,
       };
-    });
 
-    return NextResponse.json({ events: out });
+      const existing = grouped.get(ev.studentId);
+      if (existing) {
+        existing.enrollments.push(detail);
+      } else {
+        const s = studentMap.get(ev.studentId);
+        grouped.set(ev.studentId, {
+          student: s
+            ? { id: s.id, name: s.name, email: s.email, phone: s.phone }
+            : { id: ev.studentId, name: "(aluno removido)", email: "", phone: null },
+          enrollments: [detail],
+        });
+      }
+    }
+
+    // Ordena alunos por nome (pt-BR) para listagem estavel no UI.
+    const students = Array.from(grouped.values()).sort((a, b) =>
+      a.student.name.localeCompare(b.student.name, "pt-BR")
+    );
+
+    return NextResponse.json({
+      students,
+      counts: {
+        students: students.length,
+        enrollments: events.length,
+      },
+    });
   } catch (err) {
     console.error("[transitions/details] error:", err);
     return NextResponse.json({ error: "Falha ao buscar detalhes", details: String(err) }, { status: 500 });

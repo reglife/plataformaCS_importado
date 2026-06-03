@@ -6,15 +6,19 @@ export type RawEvent = {
   fromStatus: string | null;
   toStatus: string;
   memberGroup: string | null;
+  studentId: string;
 };
 
+// Todas as contagens em DailyAgg sao de ALUNOS UNICOS por dia.
+// Um aluno que teve 5 matriculas expirando no mesmo dia conta 1 em `expired`.
+// Um aluno que teve uma expiracao e uma renovacao no mesmo dia conta em ambas.
 export type DailyAgg = {
   date: string;                     // YYYY-MM-DD
-  expired: number;                  // ACTIVE -> EXPIRED
-  renewed: number;                  // EXPIRED -> ACTIVE
+  expired: number;                  // alunos unicos com ACTIVE -> EXPIRED
+  renewed: number;                  // alunos unicos com EXPIRED -> ACTIVE
   net: number;                      // renewed - expired
-  cancelled: number;                // ACTIVE -> CANCELLED
-  reactivatedFromCancelled: number; // CANCELLED -> ACTIVE
+  cancelled: number;                // alunos unicos com ACTIVE -> CANCELLED
+  reactivatedFromCancelled: number; // alunos unicos com CANCELLED -> ACTIVE
 };
 
 export type KpiBucket = { expired: number; renewed: number; net: number };
@@ -37,15 +41,25 @@ export function toLocalDateString(d: Date): string {
 }
 
 /**
- * Agrupa eventos brutos em buckets diarios. Garante que dias sem eventos no
- * range aparecam zerados (eachDayOfInterval).
+ * Agrupa eventos brutos em buckets diarios contando ALUNOS UNICOS por dia.
+ * - 5 matriculas do mesmo aluno expirando no mesmo dia => conta 1 em expired.
+ * - Aluno com expiracao E renovacao no mesmo dia => conta 1 em expired E 1
+ *   em renewed (saldo do dia pode dar 0).
+ * - Dias sem eventos aparecem no array com contagens zero.
  */
 export function aggregateDaily(
   events: RawEvent[],
   from: Date,
   to: Date
 ): DailyAgg[] {
-  const buckets = new Map<string, DailyAgg>();
+  type BucketSets = {
+    date: string;
+    expired: Set<string>;
+    renewed: Set<string>;
+    cancelled: Set<string>;
+    reactivatedFromCancelled: Set<string>;
+  };
+  const buckets = new Map<string, BucketSets>();
 
   // Geramos buckets entre o primeiro e o ultimo dia LOCAL (SP) cobertos pelo
   // intervalo [from, to]. Iteramos por dia no espaco "pseudo-UTC" deslocado
@@ -75,11 +89,10 @@ export function aggregateDaily(
     const key = `${y}-${m}-${day}`;
     buckets.set(key, {
       date: key,
-      expired: 0,
-      renewed: 0,
-      net: 0,
-      cancelled: 0,
-      reactivatedFromCancelled: 0,
+      expired: new Set(),
+      renewed: new Set(),
+      cancelled: new Set(),
+      reactivatedFromCancelled: new Set(),
     });
   }
 
@@ -88,26 +101,47 @@ export function aggregateDaily(
     const bucket = buckets.get(key);
     if (!bucket) continue;
 
-    if (ev.fromStatus === "ACTIVE" && ev.toStatus === "EXPIRED") bucket.expired++;
-    else if (ev.fromStatus === "EXPIRED" && ev.toStatus === "ACTIVE") bucket.renewed++;
-    else if (ev.fromStatus === "ACTIVE" && ev.toStatus === "CANCELLED") bucket.cancelled++;
-    else if (ev.fromStatus === "CANCELLED" && ev.toStatus === "ACTIVE") bucket.reactivatedFromCancelled++;
+    if (ev.fromStatus === "ACTIVE" && ev.toStatus === "EXPIRED") bucket.expired.add(ev.studentId);
+    else if (ev.fromStatus === "EXPIRED" && ev.toStatus === "ACTIVE") bucket.renewed.add(ev.studentId);
+    else if (ev.fromStatus === "ACTIVE" && ev.toStatus === "CANCELLED") bucket.cancelled.add(ev.studentId);
+    else if (ev.fromStatus === "CANCELLED" && ev.toStatus === "ACTIVE") bucket.reactivatedFromCancelled.add(ev.studentId);
   }
 
-  for (const b of buckets.values()) b.net = b.renewed - b.expired;
-
-  return Array.from(buckets.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const result: DailyAgg[] = Array.from(buckets.values()).map((b) => ({
+    date: b.date,
+    expired: b.expired.size,
+    renewed: b.renewed.size,
+    net: b.renewed.size - b.expired.size,
+    cancelled: b.cancelled.size,
+    reactivatedFromCancelled: b.reactivatedFromCancelled.size,
+  }));
+  return result.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**
- * Soma de expired/renewed/net em um subconjunto contiguo de buckets terminando
- * em `todayLocal`. `daysBack=0` significa apenas hoje (1 bucket); `daysBack=6`
- * ultimos 7 dias.
+ * KPI de alunos unicos em um intervalo de dias [fromDateLocal, toDateLocal]
+ * (ambos inclusivos, formato YYYY-MM-DD em SP).
  *
- * Importante: se `todayLocal` nao estiver em `daily` (range selecionado nao
- * cobre hoje), retorna zeros. Em consumos via /summary anchored em today
- * (caso da pagina) isso nunca acontece; consumidores que passam ranges
- * arbitrarios devem entender essa semantica.
+ * Por que nao somar `daily[i].expired` no intervalo: um aluno que expirou em
+ * 2 dias diferentes do range deve contar 1 (nao 2). Por isso esta funcao
+ * opera nos eventos brutos, nao no daily agregado.
+ */
+export function kpiFromEvents(events: RawEvent[], fromDateLocal: string, toDateLocal: string): KpiBucket {
+  const expired = new Set<string>();
+  const renewed = new Set<string>();
+  for (const ev of events) {
+    const day = toLocalDateString(ev.changedAt);
+    if (day < fromDateLocal || day > toDateLocal) continue;
+    if (ev.fromStatus === "ACTIVE" && ev.toStatus === "EXPIRED") expired.add(ev.studentId);
+    else if (ev.fromStatus === "EXPIRED" && ev.toStatus === "ACTIVE") renewed.add(ev.studentId);
+  }
+  return { expired: expired.size, renewed: renewed.size, net: renewed.size - expired.size };
+}
+
+/**
+ * @deprecated Use kpiFromEvents. Mantida apenas para compatibilidade.
+ * Soma simples dos buckets diarios sofre de dupla-contagem quando o mesmo
+ * aluno aparece em mais de um dia.
  */
 export function kpiForRange(daily: DailyAgg[], todayLocal: string, daysBack: number): KpiBucket {
   const todayIdx = daily.findIndex((d) => d.date === todayLocal);
@@ -172,7 +206,7 @@ export async function loadSummary(opts: {
         changedAt: { gte: from, lte: to },
         ...(memberGroups.length > 0 ? { memberGroup: { in: memberGroups } } : {}),
       },
-      select: { changedAt: true, fromStatus: true, toStatus: true, memberGroup: true },
+      select: { changedAt: true, fromStatus: true, toStatus: true, memberGroup: true, studentId: true },
     }),
     prisma.enrollmentStatusChange.findFirst({
       orderBy: { changedAt: "asc" },
@@ -187,11 +221,16 @@ export async function loadSummary(opts: {
 
   const daily = aggregateDaily(events, from, to);
 
+  // KPIs ancorados em "hoje" (local SP). Usamos events brutos para evitar
+  // dupla-contagem de aluno que aparece em mais de um dia do range.
+  const DAY_MS = 24 * 60 * 60 * 1000;
   const todayLocal = toLocalDateString(new Date());
+  const todayMidnightSp = parseISO(`${todayLocal}T00:00:00.000-03:00`);
+  const dateNDaysBack = (n: number) => toLocalDateString(new Date(todayMidnightSp.getTime() - n * DAY_MS));
   const kpis = {
-    today:   kpiForRange(daily, todayLocal, 0),
-    last7d:  kpiForRange(daily, todayLocal, 6),
-    last30d: kpiForRange(daily, todayLocal, 29),
+    today:   kpiFromEvents(events, todayLocal,         todayLocal),
+    last7d:  kpiFromEvents(events, dateNDaysBack(6),   todayLocal),
+    last30d: kpiFromEvents(events, dateNDaysBack(29),  todayLocal),
   };
   const memberGroupsList = groupsRaw
     .map((g) => g.memberGroup as string)

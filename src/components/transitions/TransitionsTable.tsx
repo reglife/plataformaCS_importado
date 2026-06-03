@@ -13,21 +13,30 @@ type Daily = {
   reactivatedFromCancelled: number;
 };
 
-type EventRow = {
+type EnrollmentDetail = {
+  enrollmentId: string;
+  contentName: string;
+  memberGroup: string | null;
   changedAt: string;
-  student: { id: string; name: string; email: string; phone: string | null };
-  enrollment: { id: string; contentName: string; memberGroup: string | null };
-  fromStatus: string | null;
-  toStatus: string;
   expiresAtBefore: string | null;
   expiresAtAfter: string | null;
   daysExpiredBefore: number | null;
 };
 
+type StudentGroup = {
+  student: { id: string; name: string; email: string; phone: string | null };
+  enrollments: EnrollmentDetail[];
+};
+
+type DetailsResponse = {
+  students: StudentGroup[];
+  counts: { students: number; enrollments: number };
+};
+
 type DetailsState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "loaded"; events: EventRow[] }
+  | { status: "loaded"; data: DetailsResponse }
   | { status: "error"; message: string };
 
 type Props = {
@@ -63,8 +72,8 @@ export function TransitionsTable({ daily, includeAll, memberGroup }: Props) {
       if (memberGroup) params.set("memberGroup", memberGroup);
       const res = await fetch(`/api/enrollments/transitions/details?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { events: EventRow[] };
-      setDetails((prev) => ({ ...prev, [key]: { status: "loaded", events: data.events } }));
+      const data = (await res.json()) as DetailsResponse;
+      setDetails((prev) => ({ ...prev, [key]: { status: "loaded", data } }));
     } catch (err) {
       setDetails((prev) => ({ ...prev, [key]: { status: "error", message: String(err) } }));
     }
@@ -197,49 +206,101 @@ function DetailList({ state }: { state: DetailsState | null }) {
   if (!state || state.status === "loading") return <p className="text-xs text-neutral-500">Carregando...</p>;
   if (state.status === "error") return <p className="text-xs text-red-400">Erro: {state.message}</p>;
   if (state.status === "idle") return null;
-  if (state.events.length === 0) return <p className="text-xs text-neutral-500">Sem alunos.</p>;
+
+  const { students, counts } = state.data;
+  if (students.length === 0) return <p className="text-xs text-neutral-500">Sem alunos.</p>;
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead className="text-neutral-500">
-          <tr>
-            <th className="px-2 py-1 text-left">Aluno</th>
-            <th className="px-2 py-1 text-left">Curso</th>
-            <th className="px-2 py-1 text-left">Turma</th>
-            <th className="px-2 py-1 text-left">Contato</th>
-            <th className="px-2 py-1 text-left">Nova expiracao</th>
-            <th className="px-2 py-1 text-right">Dias expirado</th>
-            <th className="px-2 py-1"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.events.map((ev, i) => (
-            <tr key={`${ev.student.id}-${i}`} className="border-t border-neutral-800/40 text-neutral-300">
-              <td className="px-2 py-1.5">{ev.student.name}</td>
-              <td className="px-2 py-1.5">{ev.enrollment.contentName}</td>
-              <td className="px-2 py-1.5">{ev.enrollment.memberGroup ?? "-"}</td>
-              <td className="px-2 py-1.5 text-neutral-400">
-                {ev.student.phone ?? ev.student.email}
-              </td>
-              <td className="px-2 py-1.5">
-                {ev.expiresAtAfter ? format(parseISO(ev.expiresAtAfter), "dd/MM/yyyy") : "-"}
-              </td>
-              <td className="px-2 py-1.5 text-right tabular-nums">
-                {ev.daysExpiredBefore ?? "-"}
-              </td>
-              <td className="px-2 py-1.5">
-                <a
-                  href={`/students/${ev.student.id}`}
-                  className="inline-flex items-center gap-1 text-primary-500 hover:underline"
-                >
-                  perfil <ExternalLink className="h-3 w-3" />
-                </a>
-              </td>
+    <div>
+      <p className="mb-2 text-[11px] text-neutral-500">
+        {counts.students} aluno{counts.students === 1 ? "" : "s"} · {counts.enrollments} matricula{counts.enrollments === 1 ? "" : "s"}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-neutral-500">
+            <tr>
+              <th className="px-2 py-1 text-left w-8"></th>
+              <th className="px-2 py-1 text-left">Aluno</th>
+              <th className="px-2 py-1 text-left">Contato</th>
+              <th className="px-2 py-1 text-right">Matriculas</th>
+              <th className="px-2 py-1"></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {students.map((sg) => (
+              <StudentRow key={sg.student.id} group={sg} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
+  );
+}
+
+function StudentRow({ group }: { group: StudentGroup }) {
+  const [expanded, setExpanded] = useState(false);
+  const { student, enrollments } = group;
+  const canExpand = enrollments.length > 0;
+
+  return (
+    <>
+      <tr className="border-t border-neutral-800/40 text-neutral-300">
+        <td className="px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            disabled={!canExpand}
+            className={`inline-flex h-5 w-5 items-center justify-center rounded ${
+              canExpand ? "hover:bg-neutral-800/60" : "opacity-30"
+            }`}
+            aria-label={expanded ? "Recolher matriculas" : "Expandir matriculas"}
+          >
+            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          </button>
+        </td>
+        <td className="px-2 py-1.5 font-medium">{student.name}</td>
+        <td className="px-2 py-1.5 text-neutral-400">{student.phone ?? student.email ?? "-"}</td>
+        <td className="px-2 py-1.5 text-right tabular-nums">{enrollments.length}</td>
+        <td className="px-2 py-1.5">
+          <a
+            href={`/students/${student.id}`}
+            className="inline-flex items-center gap-1 text-primary-500 hover:underline"
+          >
+            perfil <ExternalLink className="h-3 w-3" />
+          </a>
+        </td>
+      </tr>
+      {expanded && (
+        <tr className="bg-neutral-950/50">
+          <td></td>
+          <td colSpan={4} className="px-2 py-2">
+            <table className="w-full text-[11px]">
+              <thead className="text-neutral-600">
+                <tr>
+                  <th className="px-2 py-0.5 text-left">Curso</th>
+                  <th className="px-2 py-0.5 text-left">Turma</th>
+                  <th className="px-2 py-0.5 text-left">Nova expiracao</th>
+                  <th className="px-2 py-0.5 text-right">Dias expirado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enrollments.map((e) => (
+                  <tr key={e.enrollmentId} className="border-t border-neutral-800/30 text-neutral-400">
+                    <td className="px-2 py-1">{e.contentName}</td>
+                    <td className="px-2 py-1">{e.memberGroup ?? "-"}</td>
+                    <td className="px-2 py-1">
+                      {e.expiresAtAfter ? format(parseISO(e.expiresAtAfter), "dd/MM/yyyy") : "-"}
+                    </td>
+                    <td className="px-2 py-1 text-right tabular-nums">
+                      {e.daysExpiredBefore ?? "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
