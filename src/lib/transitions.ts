@@ -64,6 +64,9 @@ export function aggregateDaily(
     endLocal.getUTCDate(),
   );
   const DAY_MS = 24 * 60 * 60 * 1000;
+  // Avanca em saltos fixos de 24h. Funciona porque America/Sao_Paulo nao
+  // observa DST hoje (TZ_OFFSET_HOURS e fixo). Se for adaptado para outro
+  // fuso com horario de verao, trocar este loop por um iterador calendar-aware.
   for (let t = startDayUtc; t <= endDayUtc; t += DAY_MS) {
     const d = new Date(t);
     const y = d.getUTCFullYear();
@@ -97,8 +100,14 @@ export function aggregateDaily(
 }
 
 /**
- * Soma de expired/renewed/net em um subconjunto contiguo de buckets.
- * `daysBack=0` significa apenas hoje (1 bucket); `daysBack=6` ultimos 7 dias.
+ * Soma de expired/renewed/net em um subconjunto contiguo de buckets terminando
+ * em `todayLocal`. `daysBack=0` significa apenas hoje (1 bucket); `daysBack=6`
+ * ultimos 7 dias.
+ *
+ * Importante: se `todayLocal` nao estiver em `daily` (range selecionado nao
+ * cobre hoje), retorna zeros. Em consumos via /summary anchored em today
+ * (caso da pagina) isso nunca acontece; consumidores que passam ranges
+ * arbitrarios devem entender essa semantica.
  */
 export function kpiForRange(daily: DailyAgg[], todayLocal: string, daysBack: number): KpiBucket {
   const todayIdx = daily.findIndex((d) => d.date === todayLocal);
@@ -137,13 +146,25 @@ export async function loadSummary(opts: {
 }): Promise<SummaryPayload> {
   const { from, to, memberGroups, includeAllTransitions } = opts;
 
-  const events = await prisma.enrollmentStatusChange.findMany({
-    where: {
-      changedAt: { gte: from, lte: to },
-      ...(memberGroups.length > 0 ? { memberGroup: { in: memberGroups } } : {}),
-    },
-    select: { changedAt: true, fromStatus: true, toStatus: true, memberGroup: true },
-  });
+  // Tres queries independentes -> roda em paralelo para reduzir latencia.
+  const [events, firstEvent, groupsRaw] = await Promise.all([
+    prisma.enrollmentStatusChange.findMany({
+      where: {
+        changedAt: { gte: from, lte: to },
+        ...(memberGroups.length > 0 ? { memberGroup: { in: memberGroups } } : {}),
+      },
+      select: { changedAt: true, fromStatus: true, toStatus: true, memberGroup: true },
+    }),
+    prisma.enrollmentStatusChange.findFirst({
+      orderBy: { changedAt: "asc" },
+      select: { changedAt: true },
+    }),
+    prisma.enrollmentStatusChange.findMany({
+      select: { memberGroup: true },
+      distinct: ["memberGroup"],
+      where: { memberGroup: { not: null } },
+    }),
+  ]);
 
   const daily = aggregateDaily(events, from, to);
 
@@ -153,17 +174,6 @@ export async function loadSummary(opts: {
     last7d:  kpiForRange(daily, todayLocal, 6),
     last30d: kpiForRange(daily, todayLocal, 29),
   };
-
-  const firstEvent = await prisma.enrollmentStatusChange.findFirst({
-    orderBy: { changedAt: "asc" },
-    select: { changedAt: true },
-  });
-
-  const groupsRaw = await prisma.enrollmentStatusChange.findMany({
-    select: { memberGroup: true },
-    distinct: ["memberGroup"],
-    where: { memberGroup: { not: null } },
-  });
   const memberGroupsList = groupsRaw
     .map((g) => g.memberGroup as string)
     .sort((a, b) => a.localeCompare(b, "pt-BR"));
