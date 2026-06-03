@@ -86,17 +86,29 @@ async function run() {
       await appClient.query(\"INSERT INTO \\\"_prisma_migrations\\\" (id, checksum, finished_at, migration_name, applied_steps_count) VALUES (gen_random_uuid(), 'manual', now(), '0001_init', 1)\").catch(() => {});
     }
 
-    // Step 3: Run incremental migrations (idempotent — safe to run every boot)
-    const migrations = [
-      { name: '0002_enrollment_member_group', file: path.join(__dirname, 'prisma', 'migrations', '0002_enrollment_member_group', 'migration.sql') },
-    ];
-    for (const m of migrations) {
+    // Step 3: Run incremental migrations (idempotent — safe to run every boot).
+    // Le todos os diretorios em prisma/migrations em ordem alfabetica e aplica
+    // o migration.sql de cada um (exceto 0001_init, que ja foi tratado acima).
+    // Toda migration nova precisa usar CREATE TABLE IF NOT EXISTS / CREATE INDEX
+    // IF NOT EXISTS / ALTER TABLE ... ADD COLUMN IF NOT EXISTS para ser segura
+    // de rodar a cada boot.
+    const migrationsDir = path.join(__dirname, 'prisma', 'migrations');
+    const allDirs = fs.readdirSync(migrationsDir, { withFileTypes: true })
+      .filter(d => d.isDirectory() && d.name !== '0001_init')
+      .map(d => d.name)
+      .sort();
+    for (const name of allDirs) {
+      const file = path.join(migrationsDir, name, 'migration.sql');
+      if (!fs.existsSync(file)) {
+        console.warn('Migration ' + name + ' has no migration.sql, skipping');
+        continue;
+      }
       try {
-        const sql = fs.readFileSync(m.file, 'utf8');
+        const sql = fs.readFileSync(file, 'utf8');
         await appClient.query(sql);
-        console.log('Migration ' + m.name + ' applied (or already up to date)');
+        console.log('Migration ' + name + ' applied (or already up to date)');
       } catch(e) {
-        console.error('Migration ' + m.name + ' error:', e.message);
+        console.error('Migration ' + name + ' error:', e.message);
       }
     }
   } catch(e) {
