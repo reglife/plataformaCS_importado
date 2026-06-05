@@ -53,6 +53,25 @@ export interface ProcessOptions {
   existingPlayergroups?: Set<string>;
 }
 
+export interface SingleSuccessRow {
+  grupo: string;
+  site: string;
+  nick: string;
+}
+
+export interface SingleErrorRow extends SingleSuccessRow {
+  erro: string;
+}
+
+export interface SingleResult {
+  sucessos: SingleSuccessRow[];
+  erros: SingleErrorRow[];
+  nicks_unicos: number;
+  truncated: boolean;
+}
+
+const MAX_ROWS_SINGLE = 5000;
+
 interface ParsedCsv {
   headers: string[];
   rows: string[][];
@@ -251,4 +270,72 @@ export function generateCsv<T extends object>(
     .join("\n");
 
   return body ? `${header}\n${body}\n` : `${header}\n`;
+}
+
+/**
+ * Adiciona em UM ÚNICO playergroup todos os nicks de todas as linhas do CSV.
+ * Ignora as colunas 0 (Jogador) e 1 (Prefixo). Dedup interno: o mesmo par
+ * `site|nick` aparecendo várias vezes só gera uma chamada à SharkScope.
+ *
+ * Não consulta nem persiste no banco do Ranking — toca apenas a SharkScope.
+ */
+export async function processSinglePlayergroup(
+  csvText: string,
+  playergroupName: string
+): Promise<SingleResult> {
+  const parsed = parseCsv(csvText);
+
+  if (parsed.headers.length < 3) {
+    throw new Error(
+      "CSV invalido: precisa de pelo menos 3 colunas (Jogador, Prefixo, e ao menos 1 site)."
+    );
+  }
+
+  const siteHeaders = parsed.headers.slice(2);
+  let rows = parsed.rows;
+  let truncated = false;
+  if (rows.length > MAX_ROWS_SINGLE) {
+    rows = rows.slice(0, MAX_ROWS_SINGLE);
+    truncated = true;
+  }
+
+  const seen = new Set<string>();
+  const sucessos: SingleSuccessRow[] = [];
+  const erros: SingleErrorRow[] = [];
+
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i % 10 === 0) await sleep(10);
+
+    const row = rows[i];
+    for (let c = 0; c < siteHeaders.length; c += 1) {
+      const siteOriginal = siteHeaders[c];
+      const nick = (row[c + 2] ?? "").trim();
+      if (isBlank(nick)) continue;
+
+      const siteMapped = SITE_MAPPING[siteOriginal] ?? siteOriginal;
+      const key = `${siteMapped}|${nick}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const result = await addNickToPlayergroup(playergroupName, siteMapped, nick);
+
+      if (result.success) {
+        sucessos.push({ grupo: playergroupName, site: siteMapped, nick });
+      } else {
+        erros.push({
+          grupo: playergroupName,
+          site: siteMapped,
+          nick,
+          erro: result.message,
+        });
+      }
+    }
+  }
+
+  return {
+    sucessos,
+    erros,
+    nicks_unicos: seen.size,
+    truncated,
+  };
 }
