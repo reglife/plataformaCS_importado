@@ -222,6 +222,7 @@ function DetailList({ state }: { state: DetailsState | null }) {
               <th className="px-2 py-1 text-left w-8"></th>
               <th className="px-2 py-1 text-left">Aluno</th>
               <th className="px-2 py-1 text-left">Contato</th>
+              <th className="px-2 py-1 text-left">Turma(s)</th>
               <th className="px-2 py-1 text-right">Matriculas</th>
               <th className="px-2 py-1"></th>
             </tr>
@@ -242,6 +243,13 @@ function StudentRow({ group }: { group: StudentGroup }) {
   const { student, enrollments } = group;
   const canExpand = enrollments.length > 0;
 
+  // Turmas distintas (memberGroup) das matriculas do aluno nesta transicao.
+  // Tipicamente 1, mas pode ter mais se o aluno tem matriculas em turmas diferentes.
+  const uniqueTurmas = Array.from(
+    new Set(enrollments.map((e) => e.memberGroup).filter((g): g is string => !!g))
+  );
+  const turmasLabel = uniqueTurmas.length === 0 ? "-" : uniqueTurmas.join(", ");
+
   return (
     <>
       <tr className="border-t border-neutral-800/40 text-neutral-300">
@@ -260,6 +268,9 @@ function StudentRow({ group }: { group: StudentGroup }) {
         </td>
         <td className="px-2 py-1.5 font-medium">{student.name}</td>
         <td className="px-2 py-1.5 text-neutral-400">{student.phone ?? student.email ?? "-"}</td>
+        <td className="px-2 py-1.5 text-neutral-400" title={uniqueTurmas.join(" · ")}>
+          {turmasLabel}
+        </td>
         <td className="px-2 py-1.5 text-right tabular-nums">{enrollments.length}</td>
         <td className="px-2 py-1.5">
           <a
@@ -273,7 +284,7 @@ function StudentRow({ group }: { group: StudentGroup }) {
       {expanded && (
         <tr className="bg-neutral-950/50">
           <td></td>
-          <td colSpan={4} className="px-2 py-2">
+          <td colSpan={5} className="px-2 py-2">
             <table className="w-full text-[11px]">
               <thead className="text-neutral-600">
                 <tr>
