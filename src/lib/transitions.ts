@@ -7,7 +7,23 @@ export type RawEvent = {
   toStatus: string;
   memberGroup: string | null;
   studentId: string;
+  expiresAtBefore: Date | null;
 };
+
+/**
+ * Data efetiva da transicao, que pode diferir de changedAt:
+ * - ACTIVE -> EXPIRED: usa expiresAtBefore (= data real em que a matricula
+ *   expirou). O sync pode ter detectado dias depois; o que importa pro user
+ *   eh o dia da expiracao.
+ * - Demais transicoes (renovacao, cancelamento, reativacao): usa changedAt
+ *   como melhor proxy, pois nao temos um campo dedicado a esses eventos.
+ */
+export function effectiveDateForEvent(ev: RawEvent): Date {
+  if (ev.fromStatus === "ACTIVE" && ev.toStatus === "EXPIRED" && ev.expiresAtBefore) {
+    return ev.expiresAtBefore;
+  }
+  return ev.changedAt;
+}
 
 // Todas as contagens em DailyAgg sao de ALUNOS UNICOS por dia.
 // Um aluno que teve 5 matriculas expirando no mesmo dia conta 1 em `expired`.
@@ -97,7 +113,7 @@ export function aggregateDaily(
   }
 
   for (const ev of events) {
-    const key = toLocalDateString(ev.changedAt);
+    const key = toLocalDateString(effectiveDateForEvent(ev));
     const bucket = buckets.get(key);
     if (!bucket) continue;
 
@@ -130,7 +146,7 @@ export function kpiFromEvents(events: RawEvent[], fromDateLocal: string, toDateL
   const expired = new Set<string>();
   const renewed = new Set<string>();
   for (const ev of events) {
-    const day = toLocalDateString(ev.changedAt);
+    const day = toLocalDateString(effectiveDateForEvent(ev));
     if (day < fromDateLocal || day > toDateLocal) continue;
     if (ev.fromStatus === "ACTIVE" && ev.toStatus === "EXPIRED") expired.add(ev.studentId);
     else if (ev.fromStatus === "EXPIRED" && ev.toStatus === "ACTIVE") renewed.add(ev.studentId);
@@ -199,14 +215,37 @@ export async function loadSummary(opts: {
 }): Promise<SummaryPayload> {
   const { from, to, memberGroups, includeAllTransitions } = opts;
 
-  // Tres queries independentes -> roda em paralelo para reduzir latencia.
-  const [events, firstEvent, groupsRaw] = await Promise.all([
+  // Filtramos por DATA EFETIVA da transicao, que varia por tipo:
+  // - ACTIVE -> EXPIRED: filtrar por expiresAtBefore (data real da expiracao)
+  // - demais transicoes: filtrar por changedAt
+  // Por isso fazemos duas queries paralelas e concatenamos.
+  const memberGroupWhere = memberGroups.length > 0 ? { memberGroup: { in: memberGroups } } : {};
+  const selectFields = {
+    changedAt: true,
+    fromStatus: true,
+    toStatus: true,
+    memberGroup: true,
+    studentId: true,
+    expiresAtBefore: true,
+  } as const;
+
+  const [expiredEvents, otherEvents, firstEvent, groupsRaw] = await Promise.all([
     prisma.enrollmentStatusChange.findMany({
       where: {
-        changedAt: { gte: from, lte: to },
-        ...(memberGroups.length > 0 ? { memberGroup: { in: memberGroups } } : {}),
+        fromStatus: "ACTIVE",
+        toStatus: "EXPIRED",
+        expiresAtBefore: { gte: from, lte: to },
+        ...memberGroupWhere,
       },
-      select: { changedAt: true, fromStatus: true, toStatus: true, memberGroup: true, studentId: true },
+      select: selectFields,
+    }),
+    prisma.enrollmentStatusChange.findMany({
+      where: {
+        NOT: { AND: [{ fromStatus: "ACTIVE" }, { toStatus: "EXPIRED" }] },
+        changedAt: { gte: from, lte: to },
+        ...memberGroupWhere,
+      },
+      select: selectFields,
     }),
     prisma.enrollmentStatusChange.findFirst({
       orderBy: { changedAt: "asc" },
@@ -218,6 +257,8 @@ export async function loadSummary(opts: {
       where: { memberGroup: { not: null } },
     }),
   ]);
+
+  const events = [...expiredEvents, ...otherEvents];
 
   const daily = aggregateDaily(events, from, to);
 

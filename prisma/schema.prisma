@@ -378,5 +378,6 @@ model EnrollmentStatusChange {
   @@index([changedAt])
   @@index([memberGroup, changedAt])
   @@index([fromStatus, toStatus, changedAt])
+  @@index([expiresAtBefore])
   @@map("enrollment_status_changes")
 }

@@ -32,9 +32,15 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Para ACTIVE -> EXPIRED filtramos por expiresAtBefore (data real da
+    // expiracao); para demais transicoes, por changedAt. Mantem consistencia
+    // com o bucketing usado em /summary (lib/transitions.ts).
+    const isExpirationTransition = fromStatus === "ACTIVE" && toStatus === "EXPIRED";
+    const dateField = isExpirationTransition ? "expiresAtBefore" : "changedAt";
+
     const events = await prisma.enrollmentStatusChange.findMany({
       where: {
-        changedAt: { gte, lte },
+        [dateField]: { gte, lte },
         toStatus,
         ...(fromStatus ? { fromStatus } : {}),
         ...(memberGroup ? { memberGroup } : {}),
