@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Users2,
   RefreshCw,
+  Layers,
 } from "lucide-react";
 
 const mainNav = [
@@ -31,6 +32,7 @@ const mainNav = [
   { href: "/reports", label: "Relatorios", icon: BarChart3 },
   { href: "/notifications", label: "Notificacoes", icon: Bell },
   { href: "/atualiza-playergroups", label: "PlayerGroups", icon: Users2 },
+  { href: "/playergroup-unico", label: "PlayerGroup Unico", icon: Layers },
 ];
 
 const engajamentoNav = [
