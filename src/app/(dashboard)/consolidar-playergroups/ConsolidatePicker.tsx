@@ -134,7 +134,7 @@ export function ConsolidatePicker({
         </Card>
       )}
 
-      {phase !== "done" && (
+      {phase === "idle" && (
         <Card className="p-5">
           <div className="flex items-center gap-2 mb-3">
             <Search className="h-4 w-4 text-neutral-500" />
