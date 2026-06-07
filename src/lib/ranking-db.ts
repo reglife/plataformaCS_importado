@@ -104,3 +104,18 @@ export function formatPlayerName(
   }
   return `${baseName} ${counter}`;
 }
+
+/**
+ * Lista playergroups disponiveis pra consolidacao (network='PlayerGroup'),
+ * ordenados pelo nome do jogador.
+ */
+export async function listPlayergroupsForConsolidation(): Promise<
+  { nickname: string; name: string }[]
+> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<{ nickname: string; name: string }>(
+      "SELECT nickname, name FROM players WHERE network = 'PlayerGroup' ORDER BY name"
+    );
+    return res.rows;
+  });
+}
