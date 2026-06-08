@@ -152,7 +152,6 @@ export function ConsolidatePicker({
                 variant="secondary"
                 size="sm"
                 onClick={selectAllVisible}
-                disabled={phase === "processing"}
               >
                 <CheckSquare className="h-4 w-4" />
                 Selecionar visiveis ({filtered.length})
@@ -161,7 +160,7 @@ export function ConsolidatePicker({
                 variant="ghost"
                 size="sm"
                 onClick={clearSelection}
-                disabled={selected.size === 0 || phase === "processing"}
+                disabled={selected.size === 0}
               >
                 Limpar selecao
               </Button>
@@ -189,7 +188,6 @@ export function ConsolidatePicker({
                       checked={checked}
                       onChange={() => toggle(r.nickname)}
                       className="h-4 w-4 accent-primary-500"
-                      disabled={phase === "processing"}
                     />
                     <span className="text-sm text-neutral-100 truncate">
                       {r.nickname}
@@ -209,17 +207,8 @@ export function ConsolidatePicker({
               <code className="text-primary-500">{TARGET}</code> na SharkScope.
             </p>
             <Button onClick={run} disabled={!canRun} className="h-9 px-5">
-              {phase === "processing" ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Consolidando...
-                </>
-              ) : (
-                <>
-                  <GitMerge className="h-4 w-4" />
-                  Consolidar {selected.size} em {TARGET}
-                </>
-              )}
+              <GitMerge className="h-4 w-4" />
+              Consolidar {selected.size} em {TARGET}
             </Button>
           </div>
 
