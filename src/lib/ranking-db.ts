@@ -105,18 +105,46 @@ export function formatPlayerName(
   return `${baseName} ${counter}`;
 }
 
+export type PlayergroupValidationCategory =
+  | "OK"
+  | "OPT_OUT"
+  | "NOT_FOUND"
+  | "EMPTY"
+  | "OTHER";
+
+export interface PlayergroupListItem {
+  nickname: string;
+  name: string;
+  category: PlayergroupValidationCategory | null;
+  checked_at: string | null;
+}
+
 /**
  * Lista playergroups disponiveis pra consolidacao (network='PlayerGroup'),
- * ordenados pelo nome do jogador.
+ * ordenados pelo nome do jogador. Retorna tambem a categoria de validacao
+ * gravada por `scripts/validate-all-playergroups.ts`.
  */
 export async function listPlayergroupsForConsolidation(): Promise<
-  { nickname: string; name: string }[]
+  PlayergroupListItem[]
 > {
   return withRankingClient(async (client) => {
-    const res = await client.query<{ nickname: string; name: string }>(
-      "SELECT nickname, name FROM players WHERE network = 'PlayerGroup' ORDER BY name"
+    const res = await client.query<{
+      nickname: string;
+      name: string;
+      validation_category: string | null;
+      validation_checked_at: string | null;
+    }>(
+      `SELECT nickname, name, validation_category, validation_checked_at
+       FROM players
+       WHERE network = 'PlayerGroup'
+       ORDER BY name`
     );
-    return res.rows;
+    return res.rows.map((r) => ({
+      nickname: r.nickname,
+      name: r.name,
+      category: (r.validation_category as PlayergroupValidationCategory | null) ?? null,
+      checked_at: r.validation_checked_at,
+    }));
   });
 }
 

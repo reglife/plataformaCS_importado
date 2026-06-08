@@ -239,6 +239,31 @@ async function main() {
     .join("\n");
   await writeFile("validate-ok-list.txt", okList, "utf-8");
   console.log(`Lista dos OK em ./validate-ok-list.txt (${counts.OK} nomes)`);
+
+  // UPDATE no banco: grava categoria + checked_at em players
+  console.log("\nGravando categorias no banco do Ranking...");
+  const updated = await withRankingClient(async (client) => {
+    let count = 0;
+    await client.query("BEGIN");
+    try {
+      for (const r of results) {
+        await client.query(
+          `UPDATE players
+           SET validation_category = $1,
+               validation_checked_at = NOW()
+           WHERE nickname = $2 AND network = 'PlayerGroup'`,
+          [r.category, r.nickname]
+        );
+        count += 1;
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    }
+    return count;
+  });
+  console.log(`UPDATEs aplicados: ${updated}`);
 }
 
 main()

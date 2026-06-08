@@ -1,11 +1,14 @@
-import { listPlayergroupsForConsolidation } from "@/lib/ranking-db";
+import {
+  listPlayergroupsForConsolidation,
+  type PlayergroupListItem,
+} from "@/lib/ranking-db";
 import { ConsolidatePicker } from "./ConsolidatePicker";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export default async function ConsolidarPlayergroupsPage() {
-  let initial: { nickname: string; name: string }[] = [];
+  let initial: PlayergroupListItem[] = [];
   let loadError: string | null = null;
   try {
     initial = await listPlayergroupsForConsolidation();
