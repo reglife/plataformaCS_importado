@@ -72,6 +72,26 @@ export interface SingleResult {
 
 const MAX_ROWS_SINGLE = 5000;
 
+export interface BatchSuccessRow {
+  playergroup: string;
+  site: string;
+  nick: string;
+}
+
+export interface BatchErrorRow extends BatchSuccessRow {
+  erro: string;
+}
+
+export interface BatchResult {
+  sucessos: BatchSuccessRow[];
+  erros: BatchErrorRow[];
+  total_playergroups: number;
+  total_nicks_unicos: number;
+  truncated: boolean;
+}
+
+const MAX_ROWS_BATCH = 5000;
+
 interface ParsedCsv {
   headers: string[];
   rows: string[][];
@@ -336,6 +356,78 @@ export async function processSinglePlayergroup(
     sucessos,
     erros,
     nicks_unicos: seen.size,
+    truncated,
+  };
+}
+
+/**
+ * Processa CSV onde cada linha eh um playergroup pronto:
+ *   PlayerGroup, GGPoker, PokerStars, 888poker, Winamax, ...
+ * Col 0 = nome final do playergroup. Demais = sites.
+ *
+ * Dedup por (playergroup, site, nick). Sem persistencia no banco do Ranking.
+ */
+export async function processBatchPlayergroups(
+  csvText: string
+): Promise<BatchResult> {
+  const parsed = parseCsv(csvText);
+  if (parsed.headers.length < 2) {
+    throw new Error(
+      "CSV invalido: precisa de pelo menos 2 colunas (PlayerGroup + ao menos 1 site)."
+    );
+  }
+
+  const siteHeaders = parsed.headers.slice(1);
+  let rows = parsed.rows;
+  let truncated = false;
+  if (rows.length > MAX_ROWS_BATCH) {
+    rows = rows.slice(0, MAX_ROWS_BATCH);
+    truncated = true;
+  }
+
+  const seen = new Set<string>();
+  const playergroups = new Set<string>();
+  const sucessos: BatchSuccessRow[] = [];
+  const erros: BatchErrorRow[] = [];
+
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i % 10 === 0) await sleep(10);
+    const row = rows[i];
+    const playergroup = (row[0] ?? "").trim();
+    if (isBlank(playergroup)) continue;
+
+    let anyCell = false;
+    for (let c = 0; c < siteHeaders.length; c += 1) {
+      const siteOriginal = siteHeaders[c];
+      const nick = (row[c + 1] ?? "").trim();
+      if (isBlank(nick)) continue;
+      anyCell = true;
+
+      const siteMapped = SITE_MAPPING[siteOriginal] ?? siteOriginal;
+      const key = `${playergroup}|${siteMapped}|${nick}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const result = await addNickToPlayergroup(playergroup, siteMapped, nick);
+      if (result.success) {
+        sucessos.push({ playergroup, site: siteMapped, nick });
+      } else {
+        erros.push({
+          playergroup,
+          site: siteMapped,
+          nick,
+          erro: result.message,
+        });
+      }
+    }
+    if (anyCell) playergroups.add(playergroup);
+  }
+
+  return {
+    sucessos,
+    erros,
+    total_playergroups: playergroups.size,
+    total_nicks_unicos: seen.size,
     truncated,
   };
 }
