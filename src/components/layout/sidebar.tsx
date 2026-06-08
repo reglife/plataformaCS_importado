@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Layers,
   GitMerge,
+  FilePlus2,
 } from "lucide-react";
 
 const mainNav = [
@@ -35,6 +36,7 @@ const mainNav = [
   { href: "/atualiza-playergroups", label: "PlayerGroups", icon: Users2 },
   { href: "/playergroup-unico", label: "PlayerGroup Unico", icon: Layers },
   { href: "/consolidar-playergroups", label: "Consolidar PGs", icon: GitMerge },
+  { href: "/criar-playergroups", label: "Criar PGs (lote)", icon: FilePlus2 },
 ];
 
 const engajamentoNav = [
