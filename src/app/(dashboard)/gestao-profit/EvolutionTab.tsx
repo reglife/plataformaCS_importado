@@ -34,8 +34,11 @@ function fmtInt(n: number): string {
 }
 
 function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString("pt-BR");
+  // Parse manual pra evitar drift de UTC: new Date('YYYY-MM-DD') interpreta como
+  // UTC midnight, e toLocaleDateString('pt-BR') renderiza no fuso local (UTC-3),
+  // o que faria todas as datas mostrarem o dia anterior.
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
 }
 
 function sumBreakdown(b: ProfitBreakdown, classes: Set<BuyinClass>): number {
