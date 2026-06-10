@@ -100,18 +100,26 @@ export function ProfitMonitor({
         </span>
       </div>
 
-      <div className="inline-flex rounded-md border border-neutral-800 bg-background-secondary p-0.5 text-xs">
+      <div
+        role="tablist"
+        aria-label="Visao de gestao de profit"
+        className="inline-flex rounded-md border border-neutral-800 bg-background-secondary p-0.5 text-xs"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={view === "snapshot"}
           onClick={() => setView("snapshot")}
-          className={`px-3 py-1.5 rounded ${view === "snapshot" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+          className={`px-3 py-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${view === "snapshot" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
         >
           Snapshot atual
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={view === "evolution"}
           onClick={() => setView("evolution")}
-          className={`px-3 py-1.5 rounded ${view === "evolution" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+          className={`px-3 py-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${view === "evolution" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
         >
           Evolucao desde inscricao
         </button>
