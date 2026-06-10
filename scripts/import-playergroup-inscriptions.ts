@@ -63,6 +63,7 @@ async function main() {
   let skippedNoDate = 0;
   let inserted = 0;
   let updated = 0;
+  let keptEarlier = 0;
 
   await withRankingClient(async (client) => {
     for (let i = 1; i < rows.length; i++) {
@@ -98,10 +99,12 @@ async function main() {
                commitment = EXCLUDED.commitment,
                raw_row = EXCLUDED.raw_row,
                updated_at = now()
+           WHERE EXCLUDED.inscription_at < playergroup_inscriptions.inscription_at
          RETURNING (xmax = 0) AS inserted`,
         [nickname, name, inscriptionISO, email, commitment, rawRow]
       );
-      if (res.rows[0]?.inserted) inserted++;
+      if (res.rows.length === 0) keptEarlier++;
+      else if (res.rows[0].inserted) inserted++;
       else updated++;
     }
   });
@@ -110,6 +113,7 @@ async function main() {
   console.log(`  Linhas lidas:           ${read}`);
   console.log(`  Inseridas:              ${inserted}`);
   console.log(`  Atualizadas:            ${updated}`);
+  console.log(`  Mantidas (data mais antiga prevaleceu): ${keptEarlier}`);
   console.log(`  Puladas (sem nickname): ${skippedNoNickname}`);
   console.log(`  Puladas (sem data):     ${skippedNoDate}`);
 }
