@@ -342,17 +342,32 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
     const lastSyncMensal = lastSyncRes.rows[0]?.last_date ?? null;
 
     const dataRes = await client.query<EvolutionDbRow>(
-      `SELECT
+      `WITH monthly_latest AS (
+         SELECT
+           r.player_id,
+           r.buyin_class,
+           r.date,
+           r.raw_stats,
+           date_trunc('month', r.date)::date AS month_date,
+           ROW_NUMBER() OVER (
+             PARTITION BY r.player_id, r.buyin_class, date_trunc('month', r.date)
+             ORDER BY r.date DESC
+           ) AS rn
+         FROM rankings r
+         WHERE r.ranking_type = 'mensal'
+           AND r.buyin_class IN ('LOW', 'MEDIUM', 'HIGH')
+       )
+       SELECT
          p.id AS player_id,
          p.name,
          i.nickname,
          i.inscription_at::date::text AS inscription_at,
-         r.date::text AS snapshot_date,
-         r.buyin_class::text AS buyin_class,
+         ml.month_date::text AS snapshot_date,
+         ml.buyin_class::text AS buyin_class,
          (
            SELECT (s->>'$')
            FROM jsonb_array_elements(
-             (r.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
+             (ml.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
            ) AS s
            WHERE s->>'@id' = 'Profit'
            LIMIT 1
@@ -360,7 +375,7 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
          (
            SELECT (s->>'$')
            FROM jsonb_array_elements(
-             (r.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
+             (ml.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
            ) AS s
            WHERE s->>'@id' = 'Count'
            LIMIT 1
@@ -369,11 +384,10 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
        INNER JOIN players p
          ON p.nickname = i.nickname
         AND p.network = 'PlayerGroup'
-       LEFT JOIN rankings r
-         ON r.player_id = p.id
-        AND r.ranking_type = 'mensal'
-        AND r.buyin_class IN ('LOW', 'MEDIUM', 'HIGH')
-        AND r.date >= i.inscription_at::date`
+       LEFT JOIN monthly_latest ml
+         ON ml.player_id = p.id
+        AND ml.rn = 1
+        AND ml.month_date >= date_trunc('month', i.inscription_at::date)`
     );
 
     interface Acc {
