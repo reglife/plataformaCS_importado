@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Target, Search, XCircle, TrendingUp, Trophy } from "lucide-react";
+import { Target, XCircle, TrendingUp, Trophy } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Toolbar } from "./Toolbar";
 import type {
   BuyinClass,
   ProfitMonitorData,
@@ -145,75 +145,24 @@ export function ProfitMonitor({ data, loadError }: Props) {
         </span>
       </div>
 
-      <Card className="p-4 space-y-4">
-        <div className="flex items-center gap-2">
-          <Search className="h-4 w-4 text-neutral-500" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nome ou nickname..."
-            className="h-9"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-              Buyin classes:
-            </span>
-            {ALL_CLASSES.map((c) => (
-              <label
-                key={c}
-                className="flex items-center gap-1.5 text-xs text-neutral-300 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={classes.has(c)}
-                  onChange={() => toggleClass(c)}
-                  className="h-3.5 w-3.5 accent-primary-500"
-                />
-                {c}
-              </label>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-neutral-400">
-            <span className="font-semibold text-neutral-300">1k:</span>
-            de
-            <Input
-              type="number"
-              value={low1k}
-              onChange={(e) => setLow1k(Number(e.target.value) || 0)}
-              className="h-7 w-20 text-xs"
-            />
-            a
-            <Input
-              type="number"
-              value={high1k}
-              onChange={(e) => setHigh1k(Number(e.target.value) || 0)}
-              className="h-7 w-20 text-xs"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-neutral-400">
-            <span className="font-semibold text-neutral-300">10k:</span>
-            de
-            <Input
-              type="number"
-              value={low10k}
-              onChange={(e) => setLow10k(Number(e.target.value) || 0)}
-              className="h-7 w-24 text-xs"
-            />
-            a
-            <Input
-              type="number"
-              value={high10k}
-              onChange={(e) => setHigh10k(Number(e.target.value) || 0)}
-              className="h-7 w-24 text-xs"
-            />
-          </div>
-        </div>
-      </Card>
+      <Toolbar
+        search={search}
+        onSearchChange={setSearch}
+        classes={classes}
+        onToggleClass={toggleClass}
+        thresholds={{
+          low1k,
+          high1k,
+          low10k,
+          high10k,
+          onChange: (key, v) => {
+            if (key === "low1k") setLow1k(v);
+            else if (key === "high1k") setHigh1k(v);
+            else if (key === "low10k") setLow10k(v);
+            else setHigh10k(v);
+          },
+        }}
+      />
 
       <div className="grid grid-cols-3 gap-4">
         <Card className="p-4">
