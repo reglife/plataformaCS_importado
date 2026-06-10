@@ -10,6 +10,7 @@ import type {
   PlayergroupEvolutionRow,
   ProfitBreakdown,
 } from "@/lib/ranking-db";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 interface Props {
   data: PlayergroupEvolutionData | null;
@@ -370,13 +371,69 @@ function MonthlyDetail({
   row: EnrichedRow;
   classes: Set<BuyinClass>;
 }) {
-  if (row.monthly_series.length === 0) {
+  const chartData = useMemo(
+    () =>
+      row.monthly_series.map((m) => ({
+        date: m.date.slice(0, 7), // YYYY-MM
+        profit: sumBreakdown(m.profit, classes),
+        entries: sumBreakdown(m.entries, classes),
+      })),
+    [row.monthly_series, classes]
+  );
+
+  if (chartData.length === 0) {
     return (
       <p className="text-xs text-neutral-500">Sem snapshots disponiveis.</p>
     );
   }
+
   return (
-    <div className="space-y-2">
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-4 items-start">
+      <div className="h-32 min-w-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart
+            data={chartData}
+            margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
+          >
+            <XAxis
+              dataKey="date"
+              tick={{ fontSize: 10, fill: "#737373" }}
+              axisLine={{ stroke: "#404040" }}
+              tickLine={false}
+            />
+            <YAxis
+              tick={{ fontSize: 10, fill: "#737373" }}
+              axisLine={{ stroke: "#404040" }}
+              tickLine={false}
+              width={48}
+              tickFormatter={(v: number) => `$${Math.round(v / 1000)}k`}
+            />
+            <Tooltip
+              contentStyle={{
+                background: "#171717",
+                border: "1px solid #404040",
+                borderRadius: 4,
+                fontSize: 11,
+              }}
+              labelStyle={{ color: "#a3a3a3" }}
+              formatter={(v, name) => {
+                const num = typeof v === "number" ? v : Number(v) || 0;
+                return name === "profit"
+                  ? [fmtUsd(num), "Profit"]
+                  : [fmtInt(num), "Torneios"];
+              }}
+            />
+            <Line
+              type="monotone"
+              dataKey="profit"
+              stroke="#22c55e"
+              strokeWidth={2}
+              dot={{ r: 2 }}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
       <table className="text-[11px]">
         <thead className="text-neutral-500">
           <tr>
