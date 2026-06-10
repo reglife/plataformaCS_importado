@@ -315,10 +315,11 @@ function monthsBetween(fromISO: string, toISO: string): number {
   const from = new Date(fromISO);
   const to = new Date(toISO);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+  if (to.getTime() < from.getTime()) return 0;
   const months =
     (to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
     (to.getUTCMonth() - from.getUTCMonth());
-  return Math.max(0, months) + 1; // inclusivo: jan→jan = 1 mês esperado
+  return months + 1; // inclusivo: jan→jan = 1 mês esperado
 }
 
 /**
@@ -345,7 +346,7 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
          p.id AS player_id,
          p.name,
          i.nickname,
-         i.inscription_at::text AS inscription_at,
+         i.inscription_at::date::text AS inscription_at,
          r.date::text AS snapshot_date,
          r.buyin_class::text AS buyin_class,
          (
@@ -365,7 +366,9 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
            LIMIT 1
          ) AS count
        FROM playergroup_inscriptions i
-       INNER JOIN players p ON p.nickname = i.nickname
+       INNER JOIN players p
+         ON p.nickname = i.nickname
+        AND p.network = 'PlayerGroup'
        LEFT JOIN rankings r
          ON r.player_id = p.id
         AND r.ranking_type = 'mensal'
