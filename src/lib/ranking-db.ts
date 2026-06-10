@@ -272,7 +272,12 @@ export async function getProfitMonitorData(): Promise<ProfitMonitorData> {
 }
 
 export interface PlayergroupEvolutionMonth {
-  date: string; // ISO date
+  /**
+   * Inicio do mes calendario (YYYY-MM-01), NAO a data real do snapshot SharkScope.
+   * Snapshots intra-mes sao deduplicados pegando o mais recente (vide
+   * getPlayergroupEvolutionData).
+   */
+  date: string;
   profit: ProfitBreakdown;
   entries: ProfitBreakdown;
 }
@@ -324,10 +329,20 @@ function monthsBetween(fromISO: string, toISO: string): number {
 
 /**
  * Profit + entries (Count) acumulados desde a data de inscrição de cada playergroup,
- * a partir de snapshots mensais. Faz JOIN com playergroup_inscriptions pelo nickname.
+ * a partir de snapshots mensais. Faz JOIN com playergroup_inscriptions pelo nickname
+ * (com p.network='PlayerGroup' pra evitar cartesian em nicknames duplicados entre networks).
  *
- * Snapshots considerados: ranking_type='mensal' com date >= inscription_at::date.
- * Profit e Count são extraídos do JSON em raw_stats (mesma estrutura usada por getProfitMonitorData).
+ * IMPORTANTE: a tabela rankings(ranking_type='mensal') tem cadência semanal, não mensal
+ * (cada snapshot cobre os ultimos ~30 dias rolando). Pra evitar overcount, deduplicamos
+ * pegando o snapshot MAIS RECENTE de cada (player, buyin_class, mês calendário) via
+ * ROW_NUMBER + PARTITION BY. O `snapshot_date` retornado é o INÍCIO do mês calendário
+ * (YYYY-MM-01), não a data real do snapshot.
+ *
+ * Profit e Count são extraídos do JSON em raw_stats (mesma estrutura usada por
+ * getProfitMonitorData). A comparação de inscrição também é alinhada por mês:
+ * date_trunc('month', inscription_at::date), então uma inscrição no meio do mês ainda
+ * pega o snapshot daquele mês mesmo que tenha sido capturado antes da inscrição
+ * (comportamento aceitável dada a janela rolante de 30d).
  *
  * Quem não tem snapshot algum desde a inscrição ainda aparece (profit/entries zerados,
  * months_covered=0), pra o usuário enxergar cobertura ⚠⚠.
@@ -342,6 +357,7 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
     const lastSyncMensal = lastSyncRes.rows[0]?.last_date ?? null;
 
     const dataRes = await client.query<EvolutionDbRow>(
+      // Dedup: rankings mensais sao semanais; pega o mais recente por (player, classe, mes).
       `WITH monthly_latest AS (
          SELECT
            r.player_id,
