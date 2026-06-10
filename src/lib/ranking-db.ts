@@ -270,3 +270,183 @@ export async function getProfitMonitorData(): Promise<ProfitMonitorData> {
     };
   });
 }
+
+export interface PlayergroupEvolutionMonth {
+  date: string; // ISO date
+  profit: ProfitBreakdown;
+  entries: ProfitBreakdown;
+}
+
+export interface PlayergroupEvolutionRow {
+  player_id: number;
+  name: string;
+  nickname: string;
+  inscription_at: string;
+  profit_since: ProfitBreakdown;
+  entries_since: ProfitBreakdown;
+  last_month_profit: ProfitBreakdown;
+  months_covered: number;
+  months_expected: number;
+  first_snapshot_after_inscription: string | null;
+  monthly_series: PlayergroupEvolutionMonth[];
+}
+
+export interface PlayergroupEvolutionData {
+  rows: PlayergroupEvolutionRow[];
+  last_sync_mensal: string | null;
+}
+
+interface EvolutionDbRow {
+  player_id: number;
+  name: string | null;
+  nickname: string;
+  inscription_at: string;
+  snapshot_date: string;
+  buyin_class: BuyinClass;
+  profit: string | null;
+  count: string | null;
+}
+
+function emptyBreakdown(): ProfitBreakdown {
+  return { LOW: 0, MEDIUM: 0, HIGH: 0 };
+}
+
+function monthsBetween(fromISO: string, toISO: string): number {
+  const from = new Date(fromISO);
+  const to = new Date(toISO);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+  const months =
+    (to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
+    (to.getUTCMonth() - from.getUTCMonth());
+  return Math.max(0, months) + 1; // inclusivo: jan→jan = 1 mês esperado
+}
+
+/**
+ * Profit + entries (Count) acumulados desde a data de inscrição de cada playergroup,
+ * a partir de snapshots mensais. Faz JOIN com playergroup_inscriptions pelo nickname.
+ *
+ * Snapshots considerados: ranking_type='mensal' com date >= inscription_at::date.
+ * Profit e Count são extraídos do JSON em raw_stats (mesma estrutura usada por getProfitMonitorData).
+ *
+ * Quem não tem snapshot algum desde a inscrição ainda aparece (profit/entries zerados,
+ * months_covered=0), pra o usuário enxergar cobertura ⚠⚠.
+ */
+export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutionData> {
+  return withRankingClient(async (client) => {
+    const lastSyncRes = await client.query<{ last_date: string | null }>(
+      `SELECT MAX(date)::text AS last_date
+       FROM rankings
+       WHERE ranking_type = 'mensal'`
+    );
+    const lastSyncMensal = lastSyncRes.rows[0]?.last_date ?? null;
+
+    const dataRes = await client.query<EvolutionDbRow>(
+      `SELECT
+         p.id AS player_id,
+         p.name,
+         i.nickname,
+         i.inscription_at::text AS inscription_at,
+         r.date::text AS snapshot_date,
+         r.buyin_class::text AS buyin_class,
+         (
+           SELECT (s->>'$')
+           FROM jsonb_array_elements(
+             (r.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
+           ) AS s
+           WHERE s->>'@id' = 'Profit'
+           LIMIT 1
+         ) AS profit,
+         (
+           SELECT (s->>'$')
+           FROM jsonb_array_elements(
+             (r.raw_stats::jsonb)->'Response'->'PlayerResponse'->'PlayerView'->'PlayerGroup'->'Statistics'->'Statistic'
+           ) AS s
+           WHERE s->>'@id' = 'Count'
+           LIMIT 1
+         ) AS count
+       FROM playergroup_inscriptions i
+       INNER JOIN players p ON p.nickname = i.nickname
+       LEFT JOIN rankings r
+         ON r.player_id = p.id
+        AND r.ranking_type = 'mensal'
+        AND r.buyin_class IN ('LOW', 'MEDIUM', 'HIGH')
+        AND r.date >= i.inscription_at::date`
+    );
+
+    interface Acc {
+      player_id: number;
+      name: string;
+      nickname: string;
+      inscription_at: string;
+      profit_since: ProfitBreakdown;
+      entries_since: ProfitBreakdown;
+      // chave: snapshot_date -> { profit, entries }
+      byDate: Map<string, { profit: ProfitBreakdown; entries: ProfitBreakdown }>;
+    }
+    const byPlayer = new Map<number, Acc>();
+
+    for (const r of dataRes.rows) {
+      let acc = byPlayer.get(r.player_id);
+      if (!acc) {
+        acc = {
+          player_id: r.player_id,
+          name: r.name ?? "Sem nome",
+          nickname: r.nickname,
+          inscription_at: r.inscription_at,
+          profit_since: emptyBreakdown(),
+          entries_since: emptyBreakdown(),
+          byDate: new Map(),
+        };
+        byPlayer.set(r.player_id, acc);
+      }
+      // r.snapshot_date é null se o LEFT JOIN não bateu nenhum snapshot
+      if (!r.snapshot_date) continue;
+      const profit = r.profit ? Number(r.profit) : 0;
+      const count = r.count ? Number(r.count) : 0;
+      const safeProfit = Number.isFinite(profit) ? profit : 0;
+      const safeCount = Number.isFinite(count) ? count : 0;
+
+      acc.profit_since[r.buyin_class] += safeProfit;
+      acc.entries_since[r.buyin_class] += safeCount;
+
+      let month = acc.byDate.get(r.snapshot_date);
+      if (!month) {
+        month = { profit: emptyBreakdown(), entries: emptyBreakdown() };
+        acc.byDate.set(r.snapshot_date, month);
+      }
+      month.profit[r.buyin_class] += safeProfit;
+      month.entries[r.buyin_class] += safeCount;
+    }
+
+    const rows: PlayergroupEvolutionRow[] = [];
+    for (const acc of byPlayer.values()) {
+      const dates = Array.from(acc.byDate.keys()).sort();
+      const monthly_series: PlayergroupEvolutionMonth[] = dates.map((d) => {
+        const m = acc.byDate.get(d)!;
+        return { date: d, profit: m.profit, entries: m.entries };
+      });
+      const lastDate = dates[dates.length - 1] ?? null;
+      const last_month_profit = lastDate
+        ? acc.byDate.get(lastDate)!.profit
+        : emptyBreakdown();
+      const months_expected = lastSyncMensal
+        ? monthsBetween(acc.inscription_at, lastSyncMensal)
+        : 0;
+      rows.push({
+        player_id: acc.player_id,
+        name: acc.name,
+        nickname: acc.nickname,
+        inscription_at: acc.inscription_at,
+        profit_since: acc.profit_since,
+        entries_since: acc.entries_since,
+        last_month_profit,
+        months_covered: dates.length,
+        months_expected,
+        first_snapshot_after_inscription: dates[0] ?? null,
+        monthly_series,
+      });
+    }
+
+    return { rows, last_sync_mensal: lastSyncMensal };
+  });
+}
