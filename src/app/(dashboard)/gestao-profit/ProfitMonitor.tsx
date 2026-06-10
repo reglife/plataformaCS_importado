@@ -4,19 +4,25 @@ import { useMemo, useState } from "react";
 import { Target, XCircle, TrendingUp, Trophy } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Toolbar } from "./Toolbar";
 import type {
   BuyinClass,
+  PlayergroupEvolutionData,
   ProfitMonitorData,
   ProfitRow,
 } from "@/lib/ranking-db";
+import { Toolbar } from "./Toolbar";
+import { EvolutionTab } from "./EvolutionTab";
 
 interface Props {
-  data: ProfitMonitorData;
-  loadError: string | null;
+  snapshotData: ProfitMonitorData;
+  snapshotError: string | null;
+  evolutionData: PlayergroupEvolutionData | null;
+  evolutionError: string | null;
 }
 
 const ALL_CLASSES: BuyinClass[] = ["LOW", "MEDIUM", "HIGH"];
+
+type ViewMode = "snapshot" | "evolution";
 
 function fmtUsd(n: number): string {
   return n.toLocaleString("en-US", {
@@ -29,8 +35,9 @@ function fmtUsd(n: number): string {
 
 function fmtDate(iso: string | null): string {
   if (!iso) return "sem dados";
-  const d = new Date(iso);
-  return d.toLocaleDateString("pt-BR");
+  // Parse manual pra evitar drift de UTC (idem EvolutionTab.fmtDate).
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
 }
 
 function sumClasses(
@@ -44,7 +51,13 @@ function sumClasses(
   return s;
 }
 
-export function ProfitMonitor({ data, loadError }: Props) {
+export function ProfitMonitor({
+  snapshotData,
+  snapshotError,
+  evolutionData,
+  evolutionError,
+}: Props) {
+  const [view, setView] = useState<ViewMode>("snapshot");
   const [search, setSearch] = useState("");
   const [classes, setClasses] = useState<Set<BuyinClass>>(
     () => new Set(ALL_CLASSES)
@@ -64,6 +77,108 @@ export function ProfitMonitor({ data, loadError }: Props) {
     });
   };
 
+  const handleThresholdChange = (
+    key: "low1k" | "high1k" | "low10k" | "high10k",
+    v: number
+  ) => {
+    if (key === "low1k") setLow1k(v);
+    else if (key === "high1k") setHigh1k(v);
+    else if (key === "low10k") setLow10k(v);
+    else setHigh10k(v);
+  };
+
+  return (
+    <>
+      <div className="text-[11px] text-neutral-500 flex gap-4">
+        <span>
+          Semestral atualizado em{" "}
+          <strong>{fmtDate(snapshotData.last_sync_semestral)}</strong>
+        </span>
+        <span>
+          Mensal atualizado em{" "}
+          <strong>{fmtDate(snapshotData.last_sync_mensal)}</strong>
+        </span>
+      </div>
+
+      <div className="inline-flex rounded-md border border-neutral-800 bg-background-secondary p-0.5 text-xs">
+        <button
+          type="button"
+          onClick={() => setView("snapshot")}
+          className={`px-3 py-1.5 rounded ${view === "snapshot" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+        >
+          Snapshot atual
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("evolution")}
+          className={`px-3 py-1.5 rounded ${view === "evolution" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+        >
+          Evolucao desde inscricao
+        </button>
+      </div>
+
+      <Toolbar
+        search={search}
+        onSearchChange={setSearch}
+        classes={classes}
+        onToggleClass={toggleClass}
+        thresholds={
+          view === "snapshot"
+            ? {
+                low1k,
+                high1k,
+                low10k,
+                high10k,
+                onChange: handleThresholdChange,
+              }
+            : undefined
+        }
+      />
+
+      {view === "snapshot" ? (
+        <SnapshotView
+          data={snapshotData}
+          loadError={snapshotError}
+          search={search}
+          classes={classes}
+          low1k={low1k}
+          high1k={high1k}
+          low10k={low10k}
+          high10k={high10k}
+        />
+      ) : (
+        <EvolutionTab
+          data={evolutionData}
+          loadError={evolutionError}
+          search={search}
+          classes={classes}
+        />
+      )}
+    </>
+  );
+}
+
+interface SnapshotViewProps {
+  data: ProfitMonitorData;
+  loadError: string | null;
+  search: string;
+  classes: Set<BuyinClass>;
+  low1k: number;
+  high1k: number;
+  low10k: number;
+  high10k: number;
+}
+
+function SnapshotView({
+  data,
+  loadError,
+  search,
+  classes,
+  low1k,
+  high1k,
+  low10k,
+  high10k,
+}: SnapshotViewProps) {
   const enriched = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.rows
@@ -135,35 +250,6 @@ export function ProfitMonitor({ data, loadError }: Props) {
 
   return (
     <>
-      <div className="text-[11px] text-neutral-500 flex gap-4">
-        <span>
-          Semestral atualizado em{" "}
-          <strong>{fmtDate(data.last_sync_semestral)}</strong>
-        </span>
-        <span>
-          Mensal atualizado em <strong>{fmtDate(data.last_sync_mensal)}</strong>
-        </span>
-      </div>
-
-      <Toolbar
-        search={search}
-        onSearchChange={setSearch}
-        classes={classes}
-        onToggleClass={toggleClass}
-        thresholds={{
-          low1k,
-          high1k,
-          low10k,
-          high10k,
-          onChange: (key, v) => {
-            if (key === "low1k") setLow1k(v);
-            else if (key === "high1k") setHigh1k(v);
-            else if (key === "low10k") setLow10k(v);
-            else setHigh10k(v);
-          },
-        }}
-      />
-
       <div className="grid grid-cols-3 gap-4">
         <Card className="p-4">
           <div className="flex items-start justify-between">
