@@ -29,6 +29,8 @@ export interface AlunoEstado {
   updated_at: string;
   dias_desde_compra: number | null;
   fase: string;
+  fase_auto: string;
+  fase_override: string | null;
   pct_plano: number | null;
   flag_forms_pendente: boolean;
   flag_risco: boolean;
@@ -68,6 +70,8 @@ const ALUNO_ESTADO_SELECT = `
     updated_at::text           as updated_at,
     dias_desde_compra,
     fase,
+    fase_auto,
+    fase_override,
     pct_plano::float8          as pct_plano,
     flag_forms_pendente, flag_risco, flag_alto_potencial
   from vw_aluno_estado
@@ -120,5 +124,50 @@ export async function getAlunoSnapshots(id: string): Promise<AlunoSnapshot[]> {
       [id]
     );
     return res.rows;
+  });
+}
+
+// Colunas que o front pode escrever na ficha (Supabase). Tudo fora disso é ignorado.
+const ALUNO_EDITABLE = new Set([
+  "nome", "whatsapp", "email",
+  "data_compra", "data_ingresso",
+  "sharkscope_nick", "reglifesim_id",
+  "status_atendimento", "responsavel_humano",
+  "forms_status", "fase_override",
+]);
+
+export async function upsertAluno(
+  cursEducaId: string,
+  patch: Record<string, string | null>
+): Promise<{ id: string }> {
+  const cols: string[] = [];
+  const vals: (string | null)[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (ALUNO_EDITABLE.has(k)) {
+      cols.push(k);
+      vals.push(v === "" ? null : v);
+    }
+  }
+  return withRankingClient(async (client) => {
+    if (cols.length === 0) {
+      const r = await client.query<{ id: string }>(
+        `insert into aluno (curseduca_id) values ($1)
+         on conflict (curseduca_id) do update set updated_at = now()
+         returning id`,
+        [cursEducaId]
+      );
+      return r.rows[0];
+    }
+    const insertCols = ["curseduca_id", ...cols];
+    const insertParams = insertCols.map((_, i) => `$${i + 1}`);
+    const updateSet = cols.map((c, i) => `${c} = $${i + 2}`).join(", ");
+    const r = await client.query<{ id: string }>(
+      `insert into aluno (${insertCols.join(", ")})
+       values (${insertParams.join(", ")})
+       on conflict (curseduca_id) do update set ${updateSet}, updated_at = now()
+       returning id`,
+      [cursEducaId, ...vals]
+    );
+    return r.rows[0];
   });
 }
