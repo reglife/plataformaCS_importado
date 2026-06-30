@@ -45,3 +45,4 @@ next-env.d.ts
 # Validation artifacts (PII)
 /validate-report.csv
 /validate-ok-list.txt
+.superpowers/
