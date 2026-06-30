@@ -92,6 +92,19 @@ export async function getAlunoEstado(id: string): Promise<AlunoEstado | null> {
   });
 }
 
+export async function getAlunoByCurseduca(
+  cursEducaId: string | null
+): Promise<AlunoEstado | null> {
+  if (!cursEducaId) return null;
+  return withRankingClient(async (client) => {
+    const res = await client.query<AlunoEstado>(
+      `${ALUNO_ESTADO_SELECT} where curseduca_id = $1 limit 1`,
+      [cursEducaId]
+    );
+    return res.rows[0] ?? null;
+  });
+}
+
 export async function getAlunoSnapshots(id: string): Promise<AlunoSnapshot[]> {
   return withRankingClient(async (client) => {
     const res = await client.query<AlunoSnapshot>(
