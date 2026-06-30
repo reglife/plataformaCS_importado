@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,13 +14,10 @@ import {
   ChevronDown,
   Eye,
   MessageCircle,
-  Phone,
-  Mail,
   X,
   Loader2,
   RefreshCw,
   Users,
-  Calendar,
   Download,
 } from "lucide-react";
 
@@ -72,7 +70,6 @@ export default function StudentsPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showSyncMenu, setShowSyncMenu] = useState(false);
@@ -359,10 +356,10 @@ export default function StudentsPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Button variant="ghost" size="icon" className="h-7 w-7" title="Ver detalhes"
-                          onClick={() => setSelectedStudent(student)}>
+                        <Link href={`/students/${student.id}`} title="Ver detalhes"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200">
                           <Eye className="h-3.5 w-3.5" />
-                        </Button>
+                        </Link>
                         <Button variant="ghost" size="icon" className="h-7 w-7" title="Enviar WhatsApp">
                           <MessageCircle className="h-3.5 w-3.5" />
                         </Button>
@@ -393,88 +390,6 @@ export default function StudentsPage() {
         )}
       </Card>
 
-      {/* Student Detail Modal */}
-      {selectedStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setSelectedStudent(null)}>
-          <div
-            className="bg-background-secondary border border-neutral-800/60 rounded-2xl shadow-2xl shadow-black/40 w-full max-w-lg max-h-[85vh] overflow-y-auto m-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal header */}
-            <div className="px-6 py-5 border-b border-neutral-800/60">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-500/10 text-sm font-bold text-primary-500 ring-1 ring-primary-500/20">
-                    {selectedStudent.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-neutral-50">{selectedStudent.name}</h3>
-                    <p className="text-xs text-neutral-500">{selectedStudent.email}</p>
-                  </div>
-                </div>
-                <Button variant="ghost" size="icon" className="h-8 w-8 -mt-1 -mr-1" onClick={() => setSelectedStudent(null)}>
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-
-            {/* Modal body */}
-            <div className="px-6 py-5 space-y-5">
-              {/* Status row */}
-              <div className="flex items-center gap-2">
-                <Badge variant={statusMap[selectedStudent.status]?.variant || "secondary"} dot>
-                  {statusMap[selectedStudent.status]?.label || selectedStudent.status}
-                </Badge>
-                <Badge variant="secondary">{segmentMap[selectedStudent.segment]}</Badge>
-                {selectedStudent.lastAccessAt && (
-                  <span className="flex items-center gap-1 text-[11px] text-neutral-500 ml-auto">
-                    <Calendar className="h-3 w-3" />
-                    {timeAgo(selectedStudent.lastAccessAt)}
-                  </span>
-                )}
-              </div>
-
-              {/* Stats grid */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
-                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Health Score</p>
-                  <div className="mt-2 flex items-end gap-2">
-                    <CircularProgress value={selectedStudent.healthScore} size={48} strokeWidth={4} />
-                  </div>
-                </div>
-                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
-                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Progresso</p>
-                  <p className="text-2xl font-bold mt-2 text-primary-500">{Math.round(selectedStudent.progressPercent)}%</p>
-                  <ProgressBar value={selectedStudent.progressPercent} showLabel={false} size="sm" className="mt-2" />
-                </div>
-                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
-                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">Segmento</p>
-                  <p className="text-sm font-semibold mt-2 text-neutral-200">{segmentMap[selectedStudent.segment]}</p>
-                </div>
-                <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800/40">
-                  <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">CSM</p>
-                  <p className="text-sm font-semibold mt-2 text-neutral-200">{selectedStudent.csMember?.name || "Nao atribuido"}</p>
-                </div>
-              </div>
-
-              {/* Action buttons */}
-              {selectedStudent.phone && (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" className="flex-1 text-xs">
-                    <Phone className="h-3.5 w-3.5" /> Ligar
-                  </Button>
-                  <Button size="sm" className="flex-1 text-xs">
-                    <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
-                  </Button>
-                  <Button variant="outline" size="sm" className="flex-1 text-xs">
-                    <Mail className="h-3.5 w-3.5" /> Email
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
