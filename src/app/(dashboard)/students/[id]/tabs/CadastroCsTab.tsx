@@ -1,56 +1,119 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type { AlunoEstado } from "@/lib/aluno-db";
 import type { StudentCore } from "../types";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { STUDENT_STATUS_LABEL, STUDENT_STATUS_VARIANT } from "@/lib/aluno-format";
+import { Loader2, Check } from "lucide-react";
 
-function Row({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
+function Field({ label, value, onChange, mono, type = "text" }: {
+  label: string; value: string; onChange: (v: string) => void; mono?: boolean; type?: string;
+}) {
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5">
-      <dt className="text-neutral-500">{k}</dt>
-      <dd className={`text-neutral-300 text-right ${mono ? "font-mono text-[11px]" : ""}`}>{v}</dd>
-    </div>
+    <label className="flex items-center justify-between gap-3 py-1.5 text-xs">
+      <span className="text-neutral-500 shrink-0">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`min-w-0 flex-1 rounded-md border border-neutral-800 bg-neutral-900/60 px-2 py-1 text-right text-neutral-200 focus:border-neutral-600 focus:outline-none ${mono ? "font-mono text-[11px]" : ""}`}
+      />
+    </label>
   );
 }
 
 export function CadastroCsTab({ student, aluno }: { student: StudentCore; aluno: AlunoEstado | null }) {
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-      <Card className="p-6">
-        <p className="text-[13px] font-semibold uppercase tracking-wider text-neutral-400 mb-3">Identidade & CS</p>
-        <dl className="text-xs divide-y divide-neutral-800/40">
-          <Row k="Nome" v={student.name} />
-          <Row k="Email" v={student.email} />
-          <Row k="Telefone" v={student.phone ?? "—"} />
-          <Row k="Documento" v={student.document ?? "—"} />
-          <Row k="CSM" v={student.csMemberName ?? "Não atribuído"} />
-          <div className="flex items-center justify-between gap-3 py-1.5">
-            <dt className="text-neutral-500">Status</dt>
-            <dd><Badge variant={STUDENT_STATUS_VARIANT[student.status] ?? "secondary"} dot>{STUDENT_STATUS_LABEL[student.status] ?? student.status}</Badge></dd>
-          </div>
-        </dl>
-        {student.tags.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {student.tags.map((t) => (
-              <span key={t.name} className="rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset"
-                style={{ color: t.color, borderColor: `${t.color}40`, backgroundColor: `${t.color}14` }}>
-                {t.name}
-              </span>
-            ))}
-          </div>
-        )}
-      </Card>
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
-      <Card className="p-6">
-        <p className="text-[13px] font-semibold uppercase tracking-wider text-neutral-400 mb-3">Chaves & Ficha</p>
-        <dl className="text-xs divide-y divide-neutral-800/40">
-          <Row k="Curseduca ID" v={student.cursEducaId ?? "—"} mono />
-          <Row k="Clint Contact" v={student.clintContactId ?? "—"} mono />
-          <Row k="SharkScope nick" v={aluno?.sharkscope_nick ?? "—"} mono />
-          <Row k="RegLife Sim ID" v={aluno?.reglifesim_id ?? "—"} mono />
-        </dl>
-        <p className="mt-4 text-[11px] text-neutral-600">A edição destes campos (e &quot;Forçar fase&quot;) chega no Bloco 2.</p>
-      </Card>
+  const [name, setName] = useState(student.name);
+  const [email, setEmail] = useState(student.email);
+  const [phone, setPhone] = useState(student.phone ?? "");
+  const [document, setDocument] = useState(student.document ?? "");
+  const [cursEducaId, setCursEducaId] = useState(student.cursEducaId ?? "");
+  const [sharkscope, setSharkscope] = useState(aluno?.sharkscope_nick ?? "");
+  const [reglifesim, setReglifesim] = useState(aluno?.reglifesim_id ?? "");
+
+  async function save() {
+    setSaving(true);
+    setErr(null);
+    setSavedAt(false);
+    try {
+      const r1 = await fetch("/api/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: student.id,
+          name, email,
+          phone: phone || null,
+          document: document || null,
+          cursEducaId: cursEducaId || null,
+        }),
+      });
+      if (!r1.ok) throw new Error("Falha ao salvar identidade");
+
+      if (cursEducaId) {
+        const r2 = await fetch("/api/aluno", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cursEducaId,
+            patch: { sharkscope_nick: sharkscope || null, reglifesim_id: reglifesim || null },
+          }),
+        });
+        if (!r2.ok) throw new Error("Falha ao salvar ficha");
+      }
+      setSavedAt(true);
+      router.refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erro ao salvar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Card className="p-6">
+          <p className="text-[13px] font-semibold uppercase tracking-wider text-neutral-400 mb-3">Identidade &amp; CS</p>
+          <div className="divide-y divide-neutral-800/40">
+            <Field label="Nome" value={name} onChange={setName} />
+            <Field label="Email" value={email} onChange={setEmail} />
+            <Field label="Telefone" value={phone} onChange={setPhone} />
+            <Field label="Documento" value={document} onChange={setDocument} />
+          </div>
+          <p className="mt-3 text-[11px] text-neutral-600">CSM e tags: gestão dedicada fica fora deste form (Bloco 2 é cadastro básico).</p>
+        </Card>
+
+        <Card className="p-6">
+          <p className="text-[13px] font-semibold uppercase tracking-wider text-neutral-400 mb-3">Chaves &amp; Ficha</p>
+          <div className="divide-y divide-neutral-800/40">
+            <Field label="Curseduca ID" value={cursEducaId} onChange={setCursEducaId} mono />
+            <Field label="SharkScope nick" value={sharkscope} onChange={setSharkscope} mono />
+            <Field label="RegLife Sim ID" value={reglifesim} onChange={setReglifesim} mono />
+          </div>
+          {!cursEducaId && (
+            <p className="mt-3 text-[11px] text-warning-500">Sem Curseduca ID, os campos de ficha (SharkScope/Sim) não são salvos — defina o ID primeiro.</p>
+          )}
+        </Card>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button
+          onClick={save}
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-xs font-semibold text-neutral-900 hover:bg-primary-400 disabled:opacity-60"
+        >
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+          {saving ? "Salvando..." : "Salvar"}
+        </button>
+        {savedAt && <span className="text-xs text-success-500">Salvo ✓</span>}
+        {err && <span className="text-xs text-destructive-500">{err}</span>}
+      </div>
     </div>
   );
 }
