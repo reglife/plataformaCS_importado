@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  async redirects() {
+    return [
+      { source: "/fichas", destination: "/students", permanent: false },
+      { source: "/fichas/:id", destination: "/students", permanent: false },
+    ];
+  },
 };
 
 export default nextConfig;

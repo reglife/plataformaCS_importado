@@ -22,13 +22,11 @@ import {
   GitMerge,
   FilePlus2,
   Target,
-  IdCard,
 } from "lucide-react";
 
 const mainNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/students", label: "Alunos", icon: Users },
-  { href: "/fichas", label: "Fichas", icon: IdCard },
   { href: "/enrollments/transitions", label: "Renovacoes", icon: RefreshCw },
   { href: "/team", label: "Time CS", icon: UserCheck },
   { href: "/tasks", label: "Tarefas", icon: ClipboardList },
