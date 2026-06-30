@@ -20,6 +20,7 @@ import {
   Users,
   Download,
 } from "lucide-react";
+import { NovoAlunoButton } from "./NovoAlunoButton";
 
 interface Student {
   id: string;
@@ -161,6 +162,7 @@ export default function StudentsPage() {
           <p className="text-sm text-neutral-500 mt-0.5">{total.toLocaleString("pt-BR")} alunos cadastrados</p>
         </div>
         <div className="flex items-center gap-2">
+          <NovoAlunoButton />
           <Button
             variant="outline"
             size="sm"
