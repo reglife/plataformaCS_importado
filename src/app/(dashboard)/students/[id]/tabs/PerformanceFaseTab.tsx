@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { EvolutionChart } from "@/components/aluno/EvolutionChart";
 import { FASE_ORDER, faseLabel, fmtUsd, fmtInt, fmtPct, fmtDate } from "@/lib/aluno-format";
+import { FaseControl } from "./FaseControl";
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "danger" | "success" }) {
   return (
@@ -49,6 +50,9 @@ export function PerformanceFaseTab({ aluno, snapshots }: { aluno: AlunoEstado | 
         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-neutral-500">
           <span>Compra: <span className="text-neutral-300">{fmtDate(aluno.data_compra)}</span></span>
           <span>Ingresso: <span className="text-neutral-300">{fmtDate(aluno.data_ingresso)}</span></span>
+        </div>
+        <div className="mt-4 border-t border-neutral-800/40 pt-3">
+          <FaseControl cursEducaId={aluno.curseduca_id} faseAuto={aluno.fase_auto} faseOverride={aluno.fase_override} />
         </div>
       </Card>
 
