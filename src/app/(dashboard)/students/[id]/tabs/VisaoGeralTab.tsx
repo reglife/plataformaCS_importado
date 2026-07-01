@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { CircularProgress } from "@/components/ui/progress-bar";
 import { AlertTriangle, Clock, Star, Calendar } from "lucide-react";
 import {
-  faseLabel, atendimentoLabel, ATENDIMENTO_VARIANT, fmtUsd, fmtPct, fmtDate,
+  faseLabel, atendimentoLabel, ATENDIMENTO_VARIANT, fmtUsd, fmtPct, fmtDate, waLink,
 } from "@/lib/aluno-format";
 
 export function VisaoGeralTab({ student, aluno }: { student: StudentCore; aluno: AlunoEstado | null }) {
@@ -55,6 +55,19 @@ export function VisaoGeralTab({ student, aluno }: { student: StudentCore; aluno:
           </span>
           {aluno && (
             <span>Atendimento: <Badge variant={ATENDIMENTO_VARIANT[aluno.status_atendimento] ?? "secondary"} dot>{atendimentoLabel(aluno.status_atendimento)}</Badge></span>
+          )}
+          {student.phone && (
+            <span className="inline-flex items-center gap-1">
+              Telefone:
+              {(() => {
+                const wa = waLink(student.phone);
+                return wa ? (
+                  <a href={wa} target="_blank" rel="noopener noreferrer" className="text-primary-500 hover:underline">{student.phone}</a>
+                ) : (
+                  <span className="text-neutral-300">{student.phone}</span>
+                );
+              })()}
+            </span>
           )}
         </div>
       </Card>
