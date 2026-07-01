@@ -171,3 +171,42 @@ export async function upsertAluno(
     return r.rows[0];
   });
 }
+
+export interface AlunoResumoDiario {
+  id: string;
+  dia: string;            // date -> ::text (ex.: "2026-07-01")
+  resumo: string;
+  sentimento: "ok" | "atencao" | "risco";
+  assunto: string | null;
+  qtd_mensagens: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Lista os resumos diários do EV pra um aluno (mais recentes primeiro, até 30 dias).
+ * date/timestamptz vêm como ::text (string).
+ */
+export async function getAlunoResumosDiarios(
+  alunoId: string
+): Promise<AlunoResumoDiario[]> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<AlunoResumoDiario>(
+      `select
+         id,
+         dia::text          as dia,
+         resumo,
+         sentimento,
+         assunto,
+         qtd_mensagens,
+         created_at::text   as created_at,
+         updated_at::text   as updated_at
+       from aluno_resumo_diario
+       where aluno_id = $1
+       order by dia desc
+       limit 30`,
+      [alunoId]
+    );
+    return res.rows;
+  });
+}
