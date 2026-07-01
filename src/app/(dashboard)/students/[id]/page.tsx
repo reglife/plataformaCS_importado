@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { getAlunoByCurseduca, getAlunoSnapshots } from "@/lib/aluno-db";
+import { getAlunoByCurseduca, getAlunoSnapshots, getAlunoResumosDiarios } from "@/lib/aluno-db";
 import { StudentTabs } from "./StudentTabs";
 import { VisaoGeralTab } from "./tabs/VisaoGeralTab";
 import { PerformanceFaseTab } from "./tabs/PerformanceFaseTab";
@@ -61,6 +61,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
   const aluno = await getAlunoByCurseduca(row.cursEducaId).catch(() => null);
   const snapshots = aluno ? await getAlunoSnapshots(aluno.id).catch(() => []) : [];
+  const resumos = aluno ? await getAlunoResumosDiarios(aluno.id).catch(() => []) : [];
 
   const wa = waLink(student.phone);
 
@@ -106,7 +107,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
           { key: "geral", label: "Visão geral", content: <VisaoGeralTab student={student} aluno={aluno} /> },
           { key: "perf", label: "Performance & Fase", content: <PerformanceFaseTab aluno={aluno} snapshots={snapshots} /> },
           { key: "cadastro", label: "Cadastro & CS", content: <CadastroCsTab student={student} aluno={aluno} /> },
-          { key: "historico", label: "Histórico", content: <HistoricoTab notes={student.notes} touchpoints={student.touchpoints} /> },
+          { key: "historico", label: "Histórico", content: <HistoricoTab notes={student.notes} touchpoints={student.touchpoints} resumos={resumos} /> },
         ]}
       />
     </div>
