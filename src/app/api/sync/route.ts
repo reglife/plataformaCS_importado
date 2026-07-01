@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withRankingClient } from "@/lib/ranking-db";
 import {
   iterateAllMembers,
   iterateAllEnrollments,
@@ -158,6 +159,17 @@ export async function POST(req: NextRequest) {
     console.log("[Sync] Step 2.5: Updating student status from enrollment status...");
     const statusUpdated = await updateStudentStatusFromEnrollments();
     console.log(`[Sync] Step 2.5 done: ${statusUpdated.activated} activated, ${statusUpdated.deactivated} deactivated`);
+
+    // ========== STEP 2.6: Consolidar 1ª compra + alimentar régua ==========
+    console.log("[Sync] Step 2.6: Consolidando 1ª compra por aluno...");
+    try {
+      const fp = await updateFirstPurchase();
+      console.log(`[Sync] Step 2.6a: firstPurchaseAt atualizado em ${fp} alunos`);
+      const bf = await backfillDataCompra();
+      console.log(`[Sync] Step 2.6b: data_compra (Supabase) preenchido p/ ${bf} alunos`);
+    } catch (err) {
+      console.error("[Sync] Step 2.6 falhou (nao critico):", err);
+    }
 
     // ========== STEP 3: Link Clint contacts ==========
     console.log("[Sync] Step 3: Linking Clint contacts...");
@@ -603,6 +615,64 @@ async function updateStudentStatusFromEnrollments(): Promise<{ activated: number
 
   console.log(`[StatusSync] ${studentIdsWithActiveEnrollment.length} students have active enrollments`);
   return { activated, deactivated };
+}
+
+// ==================== FIRST PURCHASE (1ª compra) ====================
+
+/**
+ * Consolida a 1ª compra por aluno = min(enrollment.enrolledAt) (o enrolledAt já é o boughtAt).
+ */
+async function updateFirstPurchase(): Promise<number> {
+  const groups = await prisma.enrollment.groupBy({
+    by: ["studentId"],
+    _min: { enrolledAt: true },
+  });
+  let updated = 0;
+  for (const g of groups) {
+    if (!g._min.enrolledAt) continue;
+    await prisma.student.update({
+      where: { id: g.studentId },
+      data: { firstPurchaseAt: g._min.enrolledAt },
+    });
+    updated++;
+  }
+  return updated;
+}
+
+/**
+ * Alimenta aluno.data_compra (Supabase) a partir do firstPurchaseAt, SÓ quando data_compra
+ * está vazio (coalesce preserva o que a Evê/n8n já definiu). Upsert por curseduca_id, em lotes.
+ */
+async function backfillDataCompra(): Promise<number> {
+  const rows = await prisma.student.findMany({
+    where: { cursEducaId: { not: null }, firstPurchaseAt: { not: null } },
+    select: { cursEducaId: true, firstPurchaseAt: true },
+  });
+  if (rows.length === 0) return 0;
+
+  const BATCH = 500;
+  let written = 0;
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const chunk = rows.slice(i, i + BATCH);
+    await withRankingClient(async (client) => {
+      const values: string[] = [];
+      const params: (string | Date)[] = [];
+      chunk.forEach((r, idx) => {
+        params.push(r.cursEducaId as string, r.firstPurchaseAt as Date);
+        values.push(`($${idx * 2 + 1}, $${idx * 2 + 2}::timestamptz)`);
+      });
+      await client.query(
+        `insert into aluno (curseduca_id, data_compra)
+         values ${values.join(", ")}
+         on conflict (curseduca_id) do update
+           set data_compra = coalesce(aluno.data_compra, excluded.data_compra),
+               updated_at = now()`,
+        params
+      );
+    });
+    written += chunk.length;
+  }
+  return written;
 }
 
 // ==================== CLINT LINKING ====================
