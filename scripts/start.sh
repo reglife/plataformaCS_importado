@@ -64,6 +64,9 @@ async function run() {
 
   // Step 2: Run migration SQL directly
   const appClient = new Client({ connectionString: url });
+  // Surface Postgres NOTICEs (ex.: 'column already exists, skipping') pra deixar
+  // claro se cada migration idempotente realmente alterou algo ou foi no-op.
+  appClient.on('notice', (n) => console.log('   [pg] ' + (n && n.message ? n.message : n)));
   try {
     await appClient.connect();
 
@@ -97,20 +100,27 @@ async function run() {
       .filter(d => d.isDirectory() && d.name !== '0001_init')
       .map(d => d.name)
       .sort();
+    console.log('=== Aplicando ' + allDirs.length + ' migration(s) incremental(is) ===');
+    let okCount = 0, errCount = 0;
     for (const name of allDirs) {
       const file = path.join(migrationsDir, name, 'migration.sql');
       if (!fs.existsSync(file)) {
-        console.warn('Migration ' + name + ' has no migration.sql, skipping');
+        console.warn('[migration] ' + name + ' -> SKIP (sem migration.sql)');
         continue;
       }
       try {
         const sql = fs.readFileSync(file, 'utf8');
+        console.log('[migration] ' + name + ' -> rodando...');
         await appClient.query(sql);
-        console.log('Migration ' + name + ' applied (or already up to date)');
+        console.log('[migration] ' + name + ' -> OK');
+        okCount++;
       } catch(e) {
-        console.error('Migration ' + name + ' error:', e.message);
+        console.error('[migration] ' + name + ' -> ERRO: ' + e.message);
+        if (e.detail) console.error('             detail: ' + e.detail);
+        errCount++;
       }
     }
+    console.log('=== Migrations: ' + okCount + ' OK, ' + errCount + ' erro(s) ===');
   } catch(e) {
     console.error('Migration error:', e.message);
     // Show the first part of the error for debugging
