@@ -31,6 +31,7 @@ interface Student {
   status: string;
   segment: string;
   progressPercent: number;
+  firstPurchaseAt: string | null;
   lastAccessAt: string | null;
   csMember: { name: string } | null;
   tags: { tag: { name: string; color: string } }[];
@@ -44,14 +45,6 @@ const statusMap: Record<string, { label: string; variant: "success" | "warning" 
   GRADUATED: { label: "Graduado", variant: "default" },
 };
 
-const segmentMap: Record<string, string> = {
-  ONBOARDING: "Onboarding",
-  ADOPTING: "Adocao",
-  ENGAGED: "Engajado",
-  POWER_USER: "Power User",
-  AT_RISK: "Em Risco",
-};
-
 function timeAgo(date: string | null) {
   if (!date) return "Nunca";
   const d = new Date(date);
@@ -62,6 +55,11 @@ function timeAgo(date: string | null) {
   if (diff < 7) return `${diff} dias`;
   if (diff < 30) return `${Math.floor(diff / 7)} sem`;
   return `${Math.floor(diff / 30)}m atras`;
+}
+
+function fmtDate(date: string | null) {
+  if (!date) return "—";
+  return new Date(date).toLocaleDateString("pt-BR");
 }
 
 export default function StudentsPage() {
@@ -294,9 +292,10 @@ export default function StudentsPage() {
               <tr className="border-b border-neutral-800/60">
                 <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Aluno</th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Segmento</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Entrada</th>
                 <th className="px-4 py-3 text-center text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Health</th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Progresso</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Telefone</th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">CSM</th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Acesso</th>
                 <th className="px-4 py-3 text-right text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Acoes</th>
@@ -305,7 +304,7 @@ export default function StudentsPage() {
             <tbody className="divide-y divide-neutral-800/40">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center">
+                  <td colSpan={9} className="py-16 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <div className="h-6 w-6 rounded-full border-2 border-primary-500 border-t-transparent animate-spin" />
                       <p className="text-xs text-neutral-500">Carregando alunos...</p>
@@ -314,7 +313,7 @@ export default function StudentsPage() {
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center">
+                  <td colSpan={9} className="py-16 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <Users className="h-10 w-10 text-neutral-700" />
                       <p className="text-sm text-neutral-400">Nenhum aluno encontrado</p>
@@ -342,13 +341,27 @@ export default function StudentsPage() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-xs text-neutral-400">{segmentMap[student.segment] || student.segment}</span>
+                      <span className="text-[11px] text-neutral-500">{fmtDate(student.firstPurchaseAt)}</span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <CircularProgress value={student.healthScore} size={36} strokeWidth={3} />
                     </td>
                     <td className="px-4 py-3 w-36">
                       <ProgressBar value={student.progressPercent} size="sm" />
+                    </td>
+                    <td className="px-4 py-3">
+                      {student.phone ? (
+                        <a
+                          href={`https://wa.me/${student.phone.replace(/\D/g, "")}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-neutral-400 hover:text-primary-500"
+                        >
+                          <MessageCircle className="h-3 w-3" /> {student.phone}
+                        </a>
+                      ) : (
+                        <span className="text-xs text-neutral-600">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-xs text-neutral-400">{student.csMember?.name || "—"}</span>
