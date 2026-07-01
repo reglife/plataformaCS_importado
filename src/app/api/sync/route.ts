@@ -165,8 +165,8 @@ export async function POST(req: NextRequest) {
     try {
       const fp = await updateFirstPurchase();
       console.log(`[Sync] Step 2.6a: firstPurchaseAt atualizado em ${fp} alunos`);
-      const bf = await backfillDataCompra();
-      console.log(`[Sync] Step 2.6b: data_compra (Supabase) preenchido p/ ${bf} alunos`);
+      const bf = await upsertAlunoFichas();
+      console.log(`[Sync] Step 2.6b: ficha (aluno/Supabase) upsertada p/ ${bf} alunos`);
     } catch (err) {
       console.error("[Sync] Step 2.6 falhou (nao critico):", err);
     }
@@ -640,13 +640,18 @@ async function updateFirstPurchase(): Promise<number> {
 }
 
 /**
- * Alimenta aluno.data_compra (Supabase) a partir do firstPurchaseAt, SÓ quando data_compra
- * está vazio (coalesce preserva o que a Evê/n8n já definiu). Upsert por curseduca_id, em lotes.
+ * Garante 1 linha de ficha (aluno, Supabase) por aluno sincronizado do Curseduca.
+ * Faz upsert por curseduca_id gravando identidade (nome/whatsapp/email) + data_compra.
+ *
+ * NÃO-DESTRUTIVO: todos os campos usam coalesce(aluno.X, excluded.X), preservando o que
+ * a Evê/n8n ou a edição da ficha no front já definiram — o sync só preenche o que está vazio.
+ * Processa TODOS os alunos com curseduca_id (data_compra fica null pra quem não tem 1ª compra).
+ * Upsert em lotes.
  */
-async function backfillDataCompra(): Promise<number> {
+async function upsertAlunoFichas(): Promise<number> {
   const rows = await prisma.student.findMany({
-    where: { cursEducaId: { not: null }, firstPurchaseAt: { not: null } },
-    select: { cursEducaId: true, firstPurchaseAt: true },
+    where: { cursEducaId: { not: null } },
+    select: { cursEducaId: true, name: true, phone: true, email: true, firstPurchaseAt: true },
   });
   if (rows.length === 0) return 0;
 
@@ -656,17 +661,31 @@ async function backfillDataCompra(): Promise<number> {
     const chunk = rows.slice(i, i + BATCH);
     await withRankingClient(async (client) => {
       const values: string[] = [];
-      const params: (string | Date)[] = [];
+      const params: (string | Date | null)[] = [];
       chunk.forEach((r, idx) => {
-        params.push(r.cursEducaId as string, r.firstPurchaseAt as Date);
-        values.push(`($${idx * 2 + 1}, $${idx * 2 + 2}::timestamptz)`);
+        const base = idx * 5;
+        // whatsapp: só dígitos (convenção da coluna aluno.whatsapp)
+        const whatsapp = r.phone ? r.phone.replace(/\D/g, "") : null;
+        params.push(
+          r.cursEducaId as string,
+          r.name ?? null,
+          whatsapp,
+          r.email ?? null,
+          r.firstPurchaseAt ?? null
+        );
+        values.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}::timestamptz)`
+        );
       });
       await client.query(
-        `insert into aluno (curseduca_id, data_compra)
+        `insert into aluno (curseduca_id, nome, whatsapp, email, data_compra)
          values ${values.join(", ")}
          on conflict (curseduca_id) do update
-           set data_compra = coalesce(aluno.data_compra, excluded.data_compra),
-               updated_at = now()`,
+           set nome        = coalesce(aluno.nome, excluded.nome),
+               whatsapp    = coalesce(aluno.whatsapp, excluded.whatsapp),
+               email       = coalesce(aluno.email, excluded.email),
+               data_compra = coalesce(aluno.data_compra, excluded.data_compra),
+               updated_at  = now()`,
         params
       );
     });
