@@ -55,6 +55,7 @@ model Student {
   segment         StudentSegment @default(ONBOARDING)
   enrollmentDate  DateTime?
   lastAccessAt    DateTime?
+  firstPurchaseAt DateTime?    @map("first_purchase_at")
   progressPercent Float        @default(0)
 
   // Relations
