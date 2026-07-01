@@ -295,10 +295,10 @@ import { Badge } from "@/components/ui/badge";
 import { fmtDate } from "@/lib/aluno-format";
 import { StickyNote, Radio, Bot } from "lucide-react";
 
-const SENTIMENTO_VARIANT: Record<AlunoResumoDiario["sentimento"], "success" | "warning" | "destructive"> = {
+const SENTIMENTO_VARIANT: Record<AlunoResumoDiario["sentimento"], "success" | "warning" | "danger"> = {
   ok: "success",
   atencao: "warning",
-  risco: "destructive",
+  risco: "danger",
 };
 
 const SENTIMENTO_LABEL: Record<AlunoResumoDiario["sentimento"], string> = {
