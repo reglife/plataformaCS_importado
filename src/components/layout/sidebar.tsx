@@ -19,11 +19,13 @@ import {
   GitMerge,
   FilePlus2,
   Target,
+  Bot,
 } from "lucide-react";
 
 const mainNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/students", label: "Alunos", icon: Users },
+  { href: "/disparos-ia", label: "Disparos da IA", icon: Bot },
   { href: "/enrollments/transitions", label: "Renovacoes", icon: RefreshCw },
   { href: "/team", label: "Time CS", icon: UserCheck },
   { href: "/success-cases", label: "Casos de Sucesso", icon: Trophy },
