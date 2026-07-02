@@ -210,3 +210,46 @@ export async function getAlunoResumosDiarios(
     return res.rows;
   });
 }
+
+export interface ResumoDiarioComAluno {
+  id: string;
+  aluno_id: string;
+  nome: string | null;
+  curseduca_id: string | null;
+  dia: string; // date -> ::text
+  resumo: string;
+  sentimento: "ok" | "atencao" | "risco";
+  assunto: string | null;
+  qtd_mensagens: number | null;
+}
+
+/**
+ * Todas as linhas de aluno_resumo_diario no intervalo [inicio, fim] (inclusive),
+ * com nome/curseduca_id do aluno, achatadas e ordenadas por nome e dia asc.
+ * inicio/fim = "YYYY-MM-DD". A agregação por aluno é feita fora (src/lib/disparos.ts).
+ */
+export async function getResumosDaSemana(
+  inicio: string,
+  fim: string
+): Promise<ResumoDiarioComAluno[]> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<ResumoDiarioComAluno>(
+      `select
+         r.id,
+         r.aluno_id,
+         a.nome,
+         a.curseduca_id,
+         r.dia::text          as dia,
+         r.resumo,
+         r.sentimento,
+         r.assunto,
+         r.qtd_mensagens
+       from aluno_resumo_diario r
+       join aluno a on a.id = r.aluno_id
+       where r.dia >= $1 and r.dia <= $2
+       order by a.nome nulls last, r.dia asc`,
+      [inicio, fim]
+    );
+    return res.rows;
+  });
+}
