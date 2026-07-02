@@ -112,7 +112,7 @@ export default async function DisparosIaPage({
             Em risco / atenção
           </p>
           <p className="mt-1 text-2xl font-bold text-neutral-50">
-            <span className="text-danger-500">{totais.risco}</span>
+            <span className="text-destructive-500">{totais.risco}</span>
             <span className="text-neutral-600"> / </span>
             <span className="text-warning-500">{totais.atencao}</span>
           </p>
