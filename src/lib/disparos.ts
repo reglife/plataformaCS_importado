@@ -1,69 +1,85 @@
-// Agregação pura da semana. Não faz I/O — recebe as linhas diárias (já ordenadas
-// por nome, dia asc) e agrupa por aluno. `import type` é apagado em runtime.
-import type { ResumoDiarioComAluno } from "@/lib/aluno-db";
-
-export type Sentimento = "ok" | "atencao" | "risco";
+// Agregação pura da semana. Não faz I/O — recebe os check-ins do EV (já ordenados por
+// nome, created_at asc) e agrupa por aluno. `import type` é apagado em runtime.
+import type { EvCheckinComAluno, EvStatus } from "@/lib/ev-checkins";
 
 export interface LinhaSemana {
-  aluno_id: string;
+  ev_aluno_id: string;
   nome: string | null;
-  curseduca_id: string | null;
-  sentimentoPior: Sentimento;
-  diasAtivos: number;
-  totalMensagens: number;
-  assuntos: string[];
-  dias: ResumoDiarioComAluno[];
+  telefone: string | null;
+  statusResumo: EvStatus; // rollup: respondido > enviado > pendente
+  totalCheckins: number;
+  intencoes: string[]; // distintas, na ordem de aparição
+  pctJogos: string | null; // último não-nulo da semana
+  pctTreinos: string | null; // último não-nulo da semana
+  checkins: EvCheckinComAluno[];
 }
 
 export interface TotaisSemana {
   alunos: number;
-  mensagens: number;
-  risco: number;
-  atencao: number;
+  enviados: number; // status enviado OU respondido (foi disparado)
+  respondidos: number; // status respondido
+  pendentes: number; // status pendente
 }
 
-const SEVERIDADE: Record<Sentimento, number> = { ok: 0, atencao: 1, risco: 2 };
+const SEVERIDADE_STATUS: Record<EvStatus, number> = {
+  pendente: 0,
+  enviado: 1,
+  respondido: 2,
+};
 
 /**
- * Agrupa as linhas diárias por aluno. Preserva a ordem de entrada (as linhas já
- * chegam ordenadas por nome, dia asc), então `dias` fica em ordem cronológica.
+ * Agrupa os check-ins por aluno. Preserva a ordem de entrada (as linhas já chegam
+ * ordenadas por nome, created_at asc), então `checkins` fica em ordem cronológica.
  */
-export function agregarSemana(rows: ResumoDiarioComAluno[]): LinhaSemana[] {
+export function agregarSemana(rows: EvCheckinComAluno[]): LinhaSemana[] {
   const porAluno = new Map<string, LinhaSemana>();
   for (const r of rows) {
-    let linha = porAluno.get(r.aluno_id);
+    let linha = porAluno.get(r.ev_aluno_id);
     if (!linha) {
       linha = {
-        aluno_id: r.aluno_id,
+        ev_aluno_id: r.ev_aluno_id,
         nome: r.nome,
-        curseduca_id: r.curseduca_id,
-        sentimentoPior: "ok",
-        diasAtivos: 0,
-        totalMensagens: 0,
-        assuntos: [],
-        dias: [],
+        telefone: r.telefone,
+        statusResumo: "pendente",
+        totalCheckins: 0,
+        intencoes: [],
+        pctJogos: null,
+        pctTreinos: null,
+        checkins: [],
       };
-      porAluno.set(r.aluno_id, linha);
+      porAluno.set(r.ev_aluno_id, linha);
     }
-    linha.dias.push(r);
-    linha.diasAtivos += 1;
-    linha.totalMensagens += r.qtd_mensagens ?? 0;
-    if (SEVERIDADE[r.sentimento] > SEVERIDADE[linha.sentimentoPior]) {
-      linha.sentimentoPior = r.sentimento;
+    linha.checkins.push(r);
+    linha.totalCheckins += 1;
+    if (SEVERIDADE_STATUS[r.status] > SEVERIDADE_STATUS[linha.statusResumo]) {
+      linha.statusResumo = r.status;
     }
-    if (r.assunto && !linha.assuntos.includes(r.assunto)) {
-      linha.assuntos.push(r.assunto);
+    if (r.intencao && !linha.intencoes.includes(r.intencao)) {
+      linha.intencoes.push(r.intencao);
     }
+    // Último não-nulo da semana (linhas em ordem cronológica asc).
+    if (r.pct_jogos != null) linha.pctJogos = r.pct_jogos;
+    if (r.pct_treinos != null) linha.pctTreinos = r.pct_treinos;
   }
   return Array.from(porAluno.values());
 }
 
 /** Números-resumo do topo da página. */
 export function totaisSemana(linhas: LinhaSemana[]): TotaisSemana {
-  return {
-    alunos: linhas.length,
-    mensagens: linhas.reduce((s, l) => s + l.totalMensagens, 0),
-    risco: linhas.filter((l) => l.sentimentoPior === "risco").length,
-    atencao: linhas.filter((l) => l.sentimentoPior === "atencao").length,
-  };
+  let enviados = 0;
+  let respondidos = 0;
+  let pendentes = 0;
+  for (const l of linhas) {
+    for (const c of l.checkins) {
+      if (c.status === "respondido") {
+        respondidos += 1;
+        enviados += 1;
+      } else if (c.status === "enviado") {
+        enviados += 1;
+      } else {
+        pendentes += 1;
+      }
+    }
+  }
+  return { alunos: linhas.length, enviados, respondidos, pendentes };
 }
