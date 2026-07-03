@@ -6,23 +6,27 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type {
   BuyinClass,
+  CareerStatsData,
   PlayergroupEvolutionData,
   ProfitMonitorData,
   ProfitRow,
 } from "@/lib/ranking-db";
 import { Toolbar } from "./Toolbar";
 import { EvolutionTab } from "./EvolutionTab";
+import { CareerTab } from "./CareerTab";
 
 interface Props {
   snapshotData: ProfitMonitorData;
   snapshotError: string | null;
   evolutionData: PlayergroupEvolutionData | null;
   evolutionError: string | null;
+  careerData: CareerStatsData | null;
+  careerError: string | null;
 }
 
 const ALL_CLASSES: BuyinClass[] = ["LOW", "MEDIUM", "HIGH"];
 
-type ViewMode = "snapshot" | "evolution";
+type ViewMode = "snapshot" | "evolution" | "career";
 
 function fmtUsd(n: number): string {
   return n.toLocaleString("en-US", {
@@ -56,6 +60,8 @@ export function ProfitMonitor({
   snapshotError,
   evolutionData,
   evolutionError,
+  careerData,
+  careerError,
 }: Props) {
   const [view, setView] = useState<ViewMode>("snapshot");
   const [search, setSearch] = useState("");
@@ -123,27 +129,38 @@ export function ProfitMonitor({
         >
           Evolucao desde inscricao
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "career"}
+          onClick={() => setView("career")}
+          className={`px-3 py-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${view === "career" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+        >
+          Modo Carreira (ao vivo)
+        </button>
       </div>
 
-      <Toolbar
-        search={search}
-        onSearchChange={setSearch}
-        classes={classes}
-        onToggleClass={toggleClass}
-        thresholds={
-          view === "snapshot"
-            ? {
-                low1k,
-                high1k,
-                low10k,
-                high10k,
-                onChange: handleThresholdChange,
-              }
-            : undefined
-        }
-      />
+      {view !== "career" && (
+        <Toolbar
+          search={search}
+          onSearchChange={setSearch}
+          classes={classes}
+          onToggleClass={toggleClass}
+          thresholds={
+            view === "snapshot"
+              ? {
+                  low1k,
+                  high1k,
+                  low10k,
+                  high10k,
+                  onChange: handleThresholdChange,
+                }
+              : undefined
+          }
+        />
+      )}
 
-      {view === "snapshot" ? (
+      {view === "snapshot" && (
         <SnapshotView
           data={snapshotData}
           loadError={snapshotError}
@@ -154,13 +171,17 @@ export function ProfitMonitor({
           low10k={low10k}
           high10k={high10k}
         />
-      ) : (
+      )}
+      {view === "evolution" && (
         <EvolutionTab
           data={evolutionData}
           loadError={evolutionError}
           search={search}
           classes={classes}
         />
+      )}
+      {view === "career" && (
+        <CareerTab data={careerData} loadError={careerError} />
       )}
     </>
   );
