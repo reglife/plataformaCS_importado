@@ -1,8 +1,10 @@
 import {
   getProfitMonitorData,
   getPlayergroupEvolutionData,
+  getCareerStats,
   type ProfitMonitorData,
   type PlayergroupEvolutionData,
+  type CareerStatsData,
 } from "@/lib/ranking-db";
 import { ProfitMonitor } from "./ProfitMonitor";
 
@@ -18,10 +20,13 @@ export default async function GestaoProfitPage() {
   let snapshotError: string | null = null;
   let evolutionData: PlayergroupEvolutionData | null = null;
   let evolutionError: string | null = null;
+  let careerData: CareerStatsData | null = null;
+  let careerError: string | null = null;
 
-  const [snapRes, evoRes] = await Promise.allSettled([
+  const [snapRes, evoRes, careerRes] = await Promise.allSettled([
     getProfitMonitorData(),
     getPlayergroupEvolutionData(),
+    getCareerStats(),
   ]);
 
   if (snapRes.status === "fulfilled") snapshotData = snapRes.value;
@@ -29,6 +34,9 @@ export default async function GestaoProfitPage() {
 
   if (evoRes.status === "fulfilled") evolutionData = evoRes.value;
   else evolutionError = evoRes.reason instanceof Error ? evoRes.reason.message : String(evoRes.reason);
+
+  if (careerRes.status === "fulfilled") careerData = careerRes.value;
+  else careerError = careerRes.reason instanceof Error ? careerRes.reason.message : String(careerRes.reason);
 
   return (
     <div className="space-y-5 pb-6">
@@ -44,6 +52,8 @@ export default async function GestaoProfitPage() {
         snapshotError={snapshotError}
         evolutionData={evolutionData}
         evolutionError={evolutionError}
+        careerData={careerData}
+        careerError={careerError}
       />
     </div>
   );

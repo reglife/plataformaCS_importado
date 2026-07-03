@@ -483,3 +483,131 @@ export async function getPlayergroupEvolutionData(): Promise<PlayergroupEvolutio
     return { rows, last_sync_mensal: lastSyncMensal };
   });
 }
+
+// ===========================================================================
+// Acompanhamento Modo Carreira (profit/volume ao vivo do SharkScope)
+// Le playergroup_inscriptions LEFT JOIN career_stats. Nao usa `rankings`.
+// ===========================================================================
+
+export interface CareerStatsRow {
+  nickname: string;
+  name: string | null;
+  inscription_at: string; // ISO
+  profit: number | null; // null = nunca atualizado
+  tournaments: number | null;
+  range_from: string | null; // ISO date
+  range_to: string | null; // ISO date
+  fetched_at: string | null; // ISO
+  fetch_status: "ok" | "error" | null;
+  fetch_error: string | null;
+}
+
+export interface CareerStatsData {
+  rows: CareerStatsRow[];
+}
+
+export async function getCareerStats(): Promise<CareerStatsData> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<{
+      nickname: string;
+      name: string | null;
+      inscription_at: string;
+      profit: string | null;
+      tournaments: number | null;
+      range_from: string | null;
+      range_to: string | null;
+      fetched_at: string | null;
+      fetch_status: string | null;
+      fetch_error: string | null;
+    }>(
+      `SELECT
+         i.nickname,
+         i.name,
+         i.inscription_at::text            AS inscription_at,
+         c.profit::text                    AS profit,
+         c.tournaments                     AS tournaments,
+         c.range_from::text                AS range_from,
+         c.range_to::text                  AS range_to,
+         c.fetched_at::text                AS fetched_at,
+         c.fetch_status                    AS fetch_status,
+         c.fetch_error                     AS fetch_error
+       FROM playergroup_inscriptions i
+       LEFT JOIN career_stats c ON c.nickname = i.nickname
+       ORDER BY i.name NULLS LAST, i.nickname`
+    );
+
+    const rows: CareerStatsRow[] = res.rows.map((r) => ({
+      nickname: r.nickname,
+      name: r.name,
+      inscription_at: r.inscription_at,
+      profit: r.profit == null ? null : Number(r.profit),
+      tournaments: r.tournaments == null ? null : Number(r.tournaments),
+      range_from: r.range_from,
+      range_to: r.range_to,
+      fetched_at: r.fetched_at,
+      fetch_status:
+        r.fetch_status === "ok" || r.fetch_status === "error"
+          ? r.fetch_status
+          : null,
+      fetch_error: r.fetch_error,
+    }));
+
+    return { rows };
+  });
+}
+
+/** Lê inscription_at (ISO date) para um conjunto de nicknames. */
+export async function getInscriptionDates(
+  nicknames: string[]
+): Promise<Map<string, string>> {
+  if (nicknames.length === 0) return new Map();
+  return withRankingClient(async (client) => {
+    const res = await client.query<{ nickname: string; inscription_at: string }>(
+      `SELECT nickname, inscription_at::text AS inscription_at
+       FROM playergroup_inscriptions
+       WHERE nickname = ANY($1::text[])`,
+      [nicknames]
+    );
+    return new Map(res.rows.map((r) => [r.nickname, r.inscription_at]));
+  });
+}
+
+/** Upsert do resultado de um pull ao vivo em career_stats. */
+export async function upsertCareerStat(params: {
+  nickname: string;
+  profit: number | null;
+  tournaments: number | null;
+  range_from: string; // ISO date
+  range_to: string; // ISO date
+  raw_stats: unknown | null;
+  status: "ok" | "error";
+  error: string | null;
+}): Promise<void> {
+  await withRankingClient(async (client) => {
+    await client.query(
+      `INSERT INTO career_stats
+         (nickname, profit, tournaments, range_from, range_to, raw_stats,
+          fetched_at, fetch_status, fetch_error)
+       VALUES ($1, $2, $3, $4::date, $5::date, $6::jsonb, now(), $7, $8)
+       ON CONFLICT (nickname) DO UPDATE SET
+         profit       = EXCLUDED.profit,
+         tournaments  = EXCLUDED.tournaments,
+         range_from   = EXCLUDED.range_from,
+         range_to     = EXCLUDED.range_to,
+         raw_stats    = EXCLUDED.raw_stats,
+         fetched_at   = EXCLUDED.fetched_at,
+         fetch_status = EXCLUDED.fetch_status,
+         fetch_error  = EXCLUDED.fetch_error`,
+      [
+        params.nickname,
+        params.profit,
+        params.tournaments,
+        params.range_from,
+        params.range_to,
+        params.raw_stats == null ? null : JSON.stringify(params.raw_stats),
+        params.status,
+        params.error,
+      ]
+    );
+  });
+}
