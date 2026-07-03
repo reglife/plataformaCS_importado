@@ -1,7 +1,8 @@
-// Matemática de semana: segunda (início) → domingo (fim), fuso America/São_Paulo.
-// Datas circulam como "YYYY-MM-DD" (string), consistente com `dia::text` da tabela.
-// A aritmética usa Date em espaço UTC só pra calcular dia-da-semana/offset — nunca
-// depende do fuso do servidor, porque a data de calendário já vem como string.
+// Matemática de semana ISO (segunda → domingo), fuso America/São_Paulo.
+// A `ev_checkins.semana` é chave ISO no formato "YYYY-Www" (ex.: "2026-W27"), então a
+// navegação da /disparos-ia usa essa mesma chave. Datas de calendário circulam como
+// "YYYY-MM-DD" (string); a aritmética usa Date em espaço UTC só pra calcular offsets —
+// nunca depende do fuso do servidor.
 
 const MESES_PT = [
   "jan", "fev", "mar", "abr", "mai", "jun",
@@ -37,38 +38,61 @@ export function hojeEmSaoPaulo(): string {
   }).format(new Date());
 }
 
-/** Segunda-feira (início) da semana que contém `dia`. */
-export function segundaDaSemana(dia: string): string {
+// ==================== Semana ISO ====================
+
+/** Ano e número da semana ISO que contém `dia` ("YYYY-MM-DD"). */
+function isoWeekParts(dia: string): { year: number; week: number } {
   const d = parseUTC(dia);
-  const dow = d.getUTCDay(); // 0=domingo, 1=segunda, ... 6=sábado
-  const offset = dow === 0 ? -6 : 1 - dow;
-  return addDias(dia, offset);
+  // Move pra quinta-feira desta semana ISO: a quinta define o ano ISO.
+  const dow = d.getUTCDay() || 7; // 1=segunda ... 7=domingo
+  d.setUTCDate(d.getUTCDate() + 4 - dow);
+  const year = d.getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
+  return { year, week };
 }
 
-/** Semana atual (key = segunda), baseada na data de São Paulo. */
-export function semanaAtualKey(): string {
-  return segundaDaSemana(hojeEmSaoPaulo());
+/** Chave ISO ("YYYY-Www") da semana que contém `dia`. */
+export function isoWeekKey(dia: string): string {
+  const { year, week } = isoWeekParts(dia);
+  return `${year}-W${String(week).padStart(2, "0")}`;
 }
 
-/**
- * Resolve a semana a partir de um key (ou qualquer dia). Se `key` for undefined,
- * usa a semana atual. `inicio` = segunda, `fim` = domingo.
- */
-export function resolverSemana(key?: string): {
-  key: string;
-  inicio: string;
-  fim: string;
-} {
-  const inicio = key ? segundaDaSemana(key) : semanaAtualKey();
-  return { key: inicio, inicio, fim: addDias(inicio, 6) };
+/** Semana ISO atual, baseada na data de São Paulo. */
+export function semanaIsoAtual(): string {
+  return isoWeekKey(hojeEmSaoPaulo());
 }
 
-export function semanaAnterior(key: string): string {
-  return addDias(segundaDaSemana(key), -7);
+function parseIsoWeekKey(key: string): { year: number; week: number } {
+  const m = /^(\d{4})-W(\d{2})$/.exec(key);
+  if (!m) return isoWeekParts(hojeEmSaoPaulo());
+  return { year: Number(m[1]), week: Number(m[2]) };
 }
 
-export function semanaSeguinte(key: string): string {
-  return addDias(segundaDaSemana(key), 7);
+/** Segunda-feira ("YYYY-MM-DD") de uma semana ISO. */
+function isoWeekMonday(key: string): string {
+  const { year, week } = parseIsoWeekKey(key);
+  // A semana ISO 1 é a que contém 4 de janeiro.
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const jan4Dow = jan4.getUTCDay() || 7;
+  const week1Monday = new Date(jan4);
+  week1Monday.setUTCDate(jan4.getUTCDate() - (jan4Dow - 1));
+  week1Monday.setUTCDate(week1Monday.getUTCDate() + (week - 1) * 7);
+  return fmtUTC(week1Monday);
+}
+
+/** Intervalo (segunda/domingo, "YYYY-MM-DD") de uma semana ISO. */
+export function intervaloIsoWeek(key: string): { inicio: string; fim: string } {
+  const inicio = isoWeekMonday(key);
+  return { inicio, fim: addDias(inicio, 6) };
+}
+
+export function isoWeekAnterior(key: string): string {
+  return isoWeekKey(addDias(isoWeekMonday(key), -7));
+}
+
+export function isoWeekSeguinte(key: string): string {
+  return isoWeekKey(addDias(isoWeekMonday(key), 7));
 }
 
 /** Rótulo pt-BR do intervalo, ex.: "29 jun – 5 jul". */
@@ -76,4 +100,10 @@ export function rotuloSemana(inicio: string, fim: string): string {
   const [, mi, di] = inicio.split("-").map(Number);
   const [, mf, df] = fim.split("-").map(Number);
   return `${di} ${MESES_PT[mi - 1]} – ${df} ${MESES_PT[mf - 1]}`;
+}
+
+/** Rótulo pt-BR de uma semana ISO, ex.: "29 jun – 5 jul". */
+export function rotuloIsoWeek(key: string): string {
+  const { inicio, fim } = intervaloIsoWeek(key);
+  return rotuloSemana(inicio, fim);
 }

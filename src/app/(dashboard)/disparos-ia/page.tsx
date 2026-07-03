@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { getResumosDaSemana } from "@/lib/aluno-db";
+import { getEvCheckinsDaSemana, soDigitos } from "@/lib/ev-checkins";
 import { agregarSemana, totaisSemana } from "@/lib/disparos";
 import {
-  resolverSemana,
-  semanaAtualKey,
-  semanaAnterior,
-  semanaSeguinte,
-  rotuloSemana,
+  semanaIsoAtual,
+  isoWeekAnterior,
+  isoWeekSeguinte,
+  rotuloIsoWeek,
 } from "@/lib/semana";
 import { Card } from "@/components/ui/card";
 import { DisparosRow } from "./DisparosRow";
@@ -22,31 +21,29 @@ export default async function DisparosIaPage({
   searchParams: Promise<{ semana?: string }>;
 }) {
   const { semana } = await searchParams;
-  const { key, inicio, fim } = resolverSemana(semana);
+  const atual = semanaIsoAtual();
+  const key = semana ?? atual;
 
-  const rows = await getResumosDaSemana(inicio, fim).catch(() => []);
+  const rows = await getEvCheckinsDaSemana(key).catch(() => []);
   const linhas = agregarSemana(rows);
   const totais = totaisSemana(linhas);
 
-  const cursIds = linhas
-    .map((l) => l.curseduca_id)
-    .filter((x): x is string => Boolean(x));
-  const students = cursIds.length
-    ? await prisma.student
-        .findMany({
-          where: { cursEducaId: { in: cursIds } },
-          select: { id: true, cursEducaId: true },
-        })
-        .catch(() => [] as { id: string; cursEducaId: string | null }[])
-    : [];
-  const studentByCurseduca = new Map(
-    students.map((s) => [s.cursEducaId, s.id])
-  );
+  // Ponte "Ver ficha": telefone (dígitos) do EV ↔ prisma.student.phone.
+  const students = await prisma.student
+    .findMany({
+      where: { phone: { not: null } },
+      select: { id: true, phone: true },
+    })
+    .catch(() => [] as { id: string; phone: string | null }[]);
+  const studentByPhone = new Map<string, string>();
+  for (const s of students) {
+    const d = soDigitos(s.phone);
+    if (d && !studentByPhone.has(d)) studentByPhone.set(d, s.id);
+  }
 
-  const atual = semanaAtualKey();
   const ehSemanaAtual = key >= atual;
-  const hrefAnterior = `/disparos-ia?semana=${semanaAnterior(key)}`;
-  const hrefSeguinte = `/disparos-ia?semana=${semanaSeguinte(key)}`;
+  const hrefAnterior = `/disparos-ia?semana=${isoWeekAnterior(key)}`;
+  const hrefSeguinte = `/disparos-ia?semana=${isoWeekSeguinte(key)}`;
 
   return (
     <div className="space-y-5">
@@ -56,7 +53,7 @@ export default async function DisparosIaPage({
             <Bot className="h-5 w-5 text-primary-500" /> Disparos da IA
           </h1>
           <p className="mt-0.5 text-sm text-neutral-500">
-            Resumos das conversas do EV com os alunos, por semana
+            Check-ins do EV com os alunos, por semana
           </p>
         </div>
 
@@ -69,7 +66,7 @@ export default async function DisparosIaPage({
             <ChevronLeft className="h-4 w-4" />
           </Link>
           <span className="min-w-[140px] text-center text-sm font-medium text-neutral-200">
-            {rotuloSemana(inicio, fim)}
+            {rotuloIsoWeek(key)}
           </span>
           {ehSemanaAtual ? (
             <span
@@ -90,7 +87,7 @@ export default async function DisparosIaPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card className="p-4">
           <p className="text-[11px] uppercase tracking-wider text-neutral-500">
             Alunos contatados
@@ -101,20 +98,26 @@ export default async function DisparosIaPage({
         </Card>
         <Card className="p-4">
           <p className="text-[11px] uppercase tracking-wider text-neutral-500">
-            Mensagens
+            Enviados
           </p>
           <p className="mt-1 text-2xl font-bold text-neutral-50">
-            {totais.mensagens}
+            {totais.enviados}
           </p>
         </Card>
         <Card className="p-4">
           <p className="text-[11px] uppercase tracking-wider text-neutral-500">
-            Em risco / atenção
+            Respondidos
           </p>
-          <p className="mt-1 text-2xl font-bold text-neutral-50">
-            <span className="text-destructive-500">{totais.risco}</span>
-            <span className="text-neutral-600"> / </span>
-            <span className="text-warning-500">{totais.atencao}</span>
+          <p className="mt-1 text-2xl font-bold text-success-500">
+            {totais.respondidos}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[11px] uppercase tracking-wider text-neutral-500">
+            Pendentes
+          </p>
+          <p className="mt-1 text-2xl font-bold text-neutral-400">
+            {totais.pendentes}
           </p>
         </Card>
       </div>
@@ -128,16 +131,16 @@ export default async function DisparosIaPage({
                   Aluno
                 </th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  Sentimento
+                  Status
                 </th>
                 <th className="px-4 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  Dias
-                </th>
-                <th className="px-4 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  Msgs
+                  Check-ins
                 </th>
                 <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  Assuntos
+                  Intenções
+                </th>
+                <th className="px-4 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                  % jogos / treinos
                 </th>
                 <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
                   Ficha
@@ -151,7 +154,7 @@ export default async function DisparosIaPage({
                     <div className="flex flex-col items-center gap-2">
                       <Bot className="h-10 w-10 text-neutral-700" />
                       <p className="text-sm text-neutral-400">
-                        Nenhuma conversa do EV nesta semana.
+                        Nenhum check-in do EV nesta semana.
                       </p>
                     </div>
                   </td>
@@ -159,12 +162,10 @@ export default async function DisparosIaPage({
               ) : (
                 linhas.map((linha) => (
                   <DisparosRow
-                    key={linha.aluno_id}
+                    key={linha.ev_aluno_id}
                     linha={linha}
                     studentId={
-                      linha.curseduca_id
-                        ? studentByCurseduca.get(linha.curseduca_id) ?? null
-                        : null
+                      studentByPhone.get(soDigitos(linha.telefone)) ?? null
                     }
                   />
                 ))
