@@ -1,12 +1,21 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { getEvCheckinsDaSemana, soDigitos } from "@/lib/ev-checkins";
+import {
+  getEvCheckinsDaSemana,
+  getEvCheckinsDoMes,
+  soDigitos,
+} from "@/lib/ev-checkins";
 import { agregarSemana, totaisSemana } from "@/lib/disparos";
 import {
   semanaIsoAtual,
   isoWeekAnterior,
   isoWeekSeguinte,
   rotuloIsoWeek,
+  mesAtual,
+  mesAnterior,
+  mesSeguinte,
+  rotuloMes,
+  intervaloMes,
 } from "@/lib/semana";
 import { Card } from "@/components/ui/card";
 import { DisparosRow } from "./DisparosRow";
@@ -18,13 +27,22 @@ export const runtime = "nodejs";
 export default async function DisparosIaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ semana?: string }>;
+  searchParams: Promise<{ semana?: string; modo?: string; mes?: string }>;
 }) {
-  const { semana } = await searchParams;
-  const atual = semanaIsoAtual();
-  const key = semana ?? atual;
+  const { semana, modo: modoParam, mes } = await searchParams;
+  const modo: "semana" | "mes" = modoParam === "mes" ? "mes" : "semana";
 
-  const rows = await getEvCheckinsDaSemana(key).catch(() => []);
+  // Chave do período (semana ISO "YYYY-Www" ou mês "YYYY-MM") e período atual.
+  const atual = modo === "mes" ? mesAtual() : semanaIsoAtual();
+  const key = modo === "mes" ? mes ?? atual : semana ?? atual;
+
+  const rows =
+    modo === "mes"
+      ? await (async () => {
+          const { inicio, fim } = intervaloMes(key);
+          return getEvCheckinsDoMes(inicio, fim).catch(() => []);
+        })()
+      : await getEvCheckinsDaSemana(key).catch(() => []);
   const linhas = agregarSemana(rows);
   const totais = totaisSemana(linhas);
 
@@ -41,9 +59,19 @@ export default async function DisparosIaPage({
     if (d && !studentByPhone.has(d)) studentByPhone.set(d, s.id);
   }
 
-  const ehSemanaAtual = key >= atual;
-  const hrefAnterior = `/disparos-ia?semana=${isoWeekAnterior(key)}`;
-  const hrefSeguinte = `/disparos-ia?semana=${isoWeekSeguinte(key)}`;
+  const ehPeriodoAtual = key >= atual;
+  const rotulo = modo === "mes" ? rotuloMes(key) : rotuloIsoWeek(key);
+  const hrefAnterior =
+    modo === "mes"
+      ? `/disparos-ia?modo=mes&mes=${mesAnterior(key)}`
+      : `/disparos-ia?semana=${isoWeekAnterior(key)}`;
+  const hrefSeguinte =
+    modo === "mes"
+      ? `/disparos-ia?modo=mes&mes=${mesSeguinte(key)}`
+      : `/disparos-ia?semana=${isoWeekSeguinte(key)}`;
+  // Alterna de granularidade caindo no período atual do outro modo.
+  const hrefSemana = "/disparos-ia";
+  const hrefMes = "/disparos-ia?modo=mes";
 
   return (
     <div className="space-y-5">
@@ -53,37 +81,54 @@ export default async function DisparosIaPage({
             <Bot className="h-5 w-5 text-primary-500" /> Disparos da IA
           </h1>
           <p className="mt-0.5 text-sm text-neutral-500">
-            Check-ins do EV com os alunos, por semana
+            Check-ins do EV com os alunos, por {modo === "mes" ? "mês" : "semana"}
           </p>
         </div>
 
-        <div className="flex items-center gap-1">
-          <Link
-            href={hrefAnterior}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
-            title="Semana anterior"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Link>
-          <span className="min-w-[140px] text-center text-sm font-medium text-neutral-200">
-            {rotuloIsoWeek(key)}
-          </span>
-          {ehSemanaAtual ? (
-            <span
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-700"
-              title="Semana atual"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </span>
-          ) : (
+        <div className="flex items-center gap-3">
+          <div className="inline-flex rounded-md border border-neutral-800 bg-background-secondary p-0.5 text-xs">
             <Link
-              href={hrefSeguinte}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
-              title="Próxima semana"
+              href={hrefSemana}
+              className={`rounded px-3 py-1.5 transition-colors ${modo === "semana" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
             >
-              <ChevronRight className="h-4 w-4" />
+              Semana
             </Link>
-          )}
+            <Link
+              href={hrefMes}
+              className={`rounded px-3 py-1.5 transition-colors ${modo === "mes" ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+            >
+              Mês
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <Link
+              href={hrefAnterior}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
+              title={modo === "mes" ? "Mês anterior" : "Semana anterior"}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Link>
+            <span className="min-w-[140px] text-center text-sm font-medium text-neutral-200">
+              {rotulo}
+            </span>
+            {ehPeriodoAtual ? (
+              <span
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-700"
+                title={modo === "mes" ? "Mês atual" : "Semana atual"}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </span>
+            ) : (
+              <Link
+                href={hrefSeguinte}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
+                title={modo === "mes" ? "Próximo mês" : "Próxima semana"}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 
@@ -154,7 +199,7 @@ export default async function DisparosIaPage({
                     <div className="flex flex-col items-center gap-2">
                       <Bot className="h-10 w-10 text-neutral-700" />
                       <p className="text-sm text-neutral-400">
-                        Nenhum check-in do EV nesta semana.
+                        Nenhum check-in do EV {modo === "mes" ? "neste mês" : "nesta semana"}.
                       </p>
                     </div>
                   </td>
