@@ -43,8 +43,7 @@ export default async function GestaoProfitPage() {
       <div>
         <h1 className="text-xl font-bold text-neutral-100">Gestao de Profit</h1>
         <p className="text-sm text-neutral-500 mt-1">
-          Snapshot atual de profit semestral/mensal e evolucao desde a
-          inscricao no Modo Carreira.
+          Evolucao de profit e torneios desde a inscricao no Modo Carreira.
         </p>
       </div>
       <ProfitMonitor

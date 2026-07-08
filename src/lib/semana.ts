@@ -9,6 +9,11 @@ const MESES_PT = [
   "jul", "ago", "set", "out", "nov", "dez",
 ];
 
+const MESES_PT_LONGO = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
 function parseUTC(dia: string): Date {
   const [y, m, d] = dia.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d));
@@ -106,4 +111,53 @@ export function rotuloSemana(inicio: string, fim: string): string {
 export function rotuloIsoWeek(key: string): string {
   const { inicio, fim } = intervaloIsoWeek(key);
   return rotuloSemana(inicio, fim);
+}
+
+// ==================== Mês calendário ====================
+// Chave de mês no formato "YYYY-MM" (ex.: "2026-06").
+
+function parseMesKey(key: string): { year: number; month: number } {
+  const m = /^(\d{4})-(\d{2})$/.exec(key);
+  if (!m) {
+    const hoje = hojeEmSaoPaulo();
+    const [y, mo] = hoje.split("-").map(Number);
+    return { year: y, month: mo };
+  }
+  return { year: Number(m[1]), month: Number(m[2]) };
+}
+
+function mesKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+/** Mês atual ("YYYY-MM"), baseado na data de São Paulo. */
+export function mesAtual(): string {
+  const [y, m] = hojeEmSaoPaulo().split("-").map(Number);
+  return mesKey(y, m);
+}
+
+export function mesAnterior(key: string): string {
+  const { year, month } = parseMesKey(key);
+  return month === 1 ? mesKey(year - 1, 12) : mesKey(year, month - 1);
+}
+
+export function mesSeguinte(key: string): string {
+  const { year, month } = parseMesKey(key);
+  return month === 12 ? mesKey(year + 1, 1) : mesKey(year, month + 1);
+}
+
+/** Intervalo (primeiro/último dia, "YYYY-MM-DD") de um mês calendário. */
+export function intervaloMes(key: string): { inicio: string; fim: string } {
+  const { year, month } = parseMesKey(key);
+  const inicio = `${mesKey(year, month)}-01`;
+  // Dia 0 do mês seguinte = último dia deste mês.
+  const ultimo = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const fim = `${mesKey(year, month)}-${String(ultimo).padStart(2, "0")}`;
+  return { inicio, fim };
+}
+
+/** Rótulo pt-BR de um mês, ex.: "junho 2026". */
+export function rotuloMes(key: string): string {
+  const { year, month } = parseMesKey(key);
+  return `${MESES_PT_LONGO[month - 1]} ${year}`;
 }

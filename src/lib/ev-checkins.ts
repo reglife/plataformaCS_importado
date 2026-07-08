@@ -67,6 +67,34 @@ export async function getEvCheckinsDaSemana(
 }
 
 /**
+ * Todos os check-ins do EV num mês calendário, filtrados pela data do check-in
+ * (`created_at` no fuso America/São_Paulo) entre `inicio` e `fim` ("YYYY-MM-DD",
+ * inclusivos). Mesmo shape e ordenação de `getEvCheckinsDaSemana`; a agregação por
+ * aluno é feita em src/lib/disparos.ts.
+ */
+export async function getEvCheckinsDoMes(
+  inicio: string,
+  fim: string
+): Promise<EvCheckinComAluno[]> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<EvCheckinComAluno>(
+      `select
+         ${CHECKIN_COLS},
+         r.aluno_id::text as ev_aluno_id,
+         e.nome           as nome,
+         e.telefone       as telefone
+       from ev_checkins r
+       join "EV_registro_alunos" e on e.id = r.aluno_id
+       where (r.created_at at time zone 'America/Sao_Paulo')::date
+             between $1::date and $2::date
+       order by e.nome asc nulls last, r.created_at asc`,
+      [inicio, fim]
+    );
+    return res.rows;
+  });
+}
+
+/**
  * Check-ins do EV de um aluno, resolvido pelo telefone (dígitos ↔ dígitos).
  * Mais recentes primeiro. Retorna [] se o telefone for vazio.
  */
