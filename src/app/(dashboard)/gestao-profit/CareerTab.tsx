@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   Users,
@@ -9,6 +9,10 @@ import {
   RefreshCw,
   Search,
   XCircle,
+  Target,
+  TrendingUp,
+  Trophy,
+  Dices,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -166,6 +170,37 @@ export function CareerTab({ data, loadError }: Props) {
       }
     }
     return { profit, tournaments, withData };
+  }, [filtered]);
+
+  // Marcos de profit (periodo) e de jogos (torneios), so linhas com dados ok.
+  // Profit: em alcance de 1k = 750..999, de 10k = 9000..9999, acima de 10k >= 10000.
+  // Jogos: proximo de 500 = 400..499, acima de 500 > 500,
+  //        proximo de 2 mil = 1500..1999, acima de 2 mil > 2000.
+  const milestones = useMemo(() => {
+    let near1k = 0;
+    let near10k = 0;
+    let over10k = 0;
+    let near500g = 0;
+    let over500g = 0;
+    let near2kg = 0;
+    let over2kg = 0;
+    for (const r of filtered) {
+      if (r.fetch_status !== "ok") continue;
+      const p = r.profit;
+      if (p != null) {
+        if (p >= 750 && p < 1000) near1k++;
+        if (p >= 9000 && p < 10000) near10k++;
+        if (p >= 10000) over10k++;
+      }
+      const t = r.tournaments;
+      if (t != null) {
+        if (t >= 400 && t < 500) near500g++;
+        if (t > 500) over500g++;
+        if (t >= 1500 && t < 2000) near2kg++;
+        if (t > 2000) over2kg++;
+      }
+    }
+    return { near1k, near10k, over10k, near500g, over500g, near2kg, over2kg };
   }, [filtered]);
 
   const runRefresh = useCallback(
@@ -337,6 +372,56 @@ export function CareerTab({ data, loadError }: Props) {
         </div>
       ) : null}
 
+      {/* Marcos de profit (periodo inscricao -> hoje) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label="Em alcance de 1k"
+          value={fmtInt(milestones.near1k)}
+          tone="text-primary-500"
+          icon={<Target className="h-5 w-5 text-primary-500" />}
+        />
+        <StatCard
+          label="Em alcance de 10k"
+          value={fmtInt(milestones.near10k)}
+          tone="text-success-500"
+          icon={<TrendingUp className="h-5 w-5 text-success-500" />}
+        />
+        <StatCard
+          label="Acima de 10k"
+          value={fmtInt(milestones.over10k)}
+          tone="text-neutral-100"
+          icon={<Trophy className="h-5 w-5 text-neutral-400" />}
+        />
+      </div>
+
+      {/* Marcos de jogos (torneios no periodo) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Proximos de 500 jogos"
+          value={fmtInt(milestones.near500g)}
+          tone="text-primary-500"
+          icon={<Target className="h-5 w-5 text-primary-500" />}
+        />
+        <StatCard
+          label="Acima de 500 jogos"
+          value={fmtInt(milestones.over500g)}
+          tone="text-neutral-100"
+          icon={<Dices className="h-5 w-5 text-neutral-400" />}
+        />
+        <StatCard
+          label="Proximos de 2 mil jogos"
+          value={fmtInt(milestones.near2kg)}
+          tone="text-primary-500"
+          icon={<Target className="h-5 w-5 text-primary-500" />}
+        />
+        <StatCard
+          label="Acima de 2 mil jogos"
+          value={fmtInt(milestones.over2kg)}
+          tone="text-success-500"
+          icon={<Trophy className="h-5 w-5 text-success-500" />}
+        />
+      </div>
+
       {/* Cards de resumo (conjunto filtrado) */}
       <div className="grid grid-cols-3 gap-4">
         <Card className="p-4">
@@ -440,6 +525,32 @@ export function CareerTab({ data, loadError }: Props) {
         </div>
       </Card>
     </>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  icon,
+  tone = "text-neutral-100",
+}: {
+  label: string;
+  value: string;
+  icon: ReactNode;
+  tone?: string;
+}) {
+  return (
+    <Card className="p-4">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-[11px] font-medium text-neutral-500 uppercase tracking-wide">
+            {label}
+          </p>
+          <p className={`text-2xl font-bold mt-1 ${tone}`}>{value}</p>
+        </div>
+        {icon}
+      </div>
+    </Card>
   );
 }
 
