@@ -1,4 +1,5 @@
 import { Pool, PoolClient } from "pg";
+import type { SpotTrainingResult } from "@/services/reglifesim";
 
 let pool: Pool | null = null;
 
@@ -605,6 +606,153 @@ export async function upsertCareerStat(params: {
         params.range_from,
         params.range_to,
         params.raw_stats == null ? null : JSON.stringify(params.raw_stats),
+        params.status,
+        params.error,
+      ]
+    );
+  });
+}
+
+export interface TrainingStatRow {
+  student_email: string;
+  snapshot_date: string; // ISO date
+  goal_repetitions: number | null;
+  min_accuracy_percent: number | null;
+  total_repetitions: number | null;
+  avg_accuracy: number | null;
+  spots_total: number | null;
+  spots_ok: number | null;
+  tournament_volume_target: number | null;
+  tournaments_played: number | null;
+  spot_results: SpotTrainingResult[] | null;
+  fetched_at: string | null;
+  fetch_status: "ok" | "error" | null;
+  fetch_error: string | null;
+}
+
+/** Última snapshot de cada aluno (DISTINCT ON email, mais recente). */
+export async function getLatestTrainingStats(): Promise<{
+  rows: TrainingStatRow[];
+}> {
+  return withRankingClient(async (client) => {
+    const res = await client.query<{
+      student_email: string;
+      snapshot_date: string;
+      goal_repetitions: number | null;
+      min_accuracy_percent: number | null;
+      total_repetitions: string | null;
+      avg_accuracy: string | null;
+      spots_total: number | null;
+      spots_ok: number | null;
+      tournament_volume_target: number | null;
+      tournaments_played: number | null;
+      spot_results: SpotTrainingResult[] | null;
+      fetched_at: string | null;
+      fetch_status: string | null;
+      fetch_error: string | null;
+    }>(
+      `SELECT DISTINCT ON (student_email)
+         student_email,
+         snapshot_date::text            AS snapshot_date,
+         goal_repetitions,
+         min_accuracy_percent,
+         total_repetitions::text        AS total_repetitions,
+         avg_accuracy::text             AS avg_accuracy,
+         spots_total,
+         spots_ok,
+         tournament_volume_target,
+         tournaments_played,
+         spot_results,
+         fetched_at::text               AS fetched_at,
+         fetch_status,
+         fetch_error
+       FROM training_stats
+       ORDER BY student_email, snapshot_date DESC`
+    );
+
+    const rows: TrainingStatRow[] = res.rows.map((r) => ({
+      student_email: r.student_email,
+      snapshot_date: r.snapshot_date,
+      goal_repetitions: r.goal_repetitions,
+      min_accuracy_percent: r.min_accuracy_percent,
+      total_repetitions: r.total_repetitions == null ? null : Number(r.total_repetitions),
+      avg_accuracy: r.avg_accuracy == null ? null : Number(r.avg_accuracy),
+      spots_total: r.spots_total,
+      spots_ok: r.spots_ok,
+      tournament_volume_target: r.tournament_volume_target,
+      tournaments_played: r.tournaments_played,
+      spot_results: r.spot_results,
+      fetched_at: r.fetched_at,
+      fetch_status:
+        r.fetch_status === "ok" || r.fetch_status === "error"
+          ? r.fetch_status
+          : null,
+      fetch_error: r.fetch_error,
+    }));
+
+    return { rows };
+  });
+}
+
+/** Upsert de uma snapshot de treino. Chave (student_email, snapshot_date). */
+export async function upsertTrainingStat(params: {
+  student_email: string;
+  snapshot_date: string; // ISO date
+  goal_repetitions: number | null;
+  min_accuracy_percent: number | null;
+  period_start: string | null;
+  period_end: string | null;
+  total_repetitions: number | null;
+  avg_accuracy: number | null;
+  spots_total: number | null;
+  spots_ok: number | null;
+  tournament_volume_target: number | null;
+  tournaments_played: number | null;
+  spot_results: unknown | null;
+  raw: unknown | null;
+  status: "ok" | "error";
+  error: string | null;
+}): Promise<void> {
+  await withRankingClient(async (client) => {
+    await client.query(
+      `INSERT INTO training_stats
+         (student_email, snapshot_date, goal_repetitions, min_accuracy_percent,
+          period_start, period_end, total_repetitions, avg_accuracy, spots_total,
+          spots_ok, tournament_volume_target, tournaments_played, spot_results, raw,
+          fetched_at, fetch_status, fetch_error)
+       VALUES ($1, $2::date, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11, $12,
+               $13::jsonb, $14::jsonb, now(), $15, $16)
+       ON CONFLICT (student_email, snapshot_date) DO UPDATE SET
+         goal_repetitions         = EXCLUDED.goal_repetitions,
+         min_accuracy_percent     = EXCLUDED.min_accuracy_percent,
+         period_start             = EXCLUDED.period_start,
+         period_end               = EXCLUDED.period_end,
+         total_repetitions        = EXCLUDED.total_repetitions,
+         avg_accuracy             = EXCLUDED.avg_accuracy,
+         spots_total              = EXCLUDED.spots_total,
+         spots_ok                 = EXCLUDED.spots_ok,
+         tournament_volume_target = EXCLUDED.tournament_volume_target,
+         tournaments_played       = EXCLUDED.tournaments_played,
+         spot_results             = EXCLUDED.spot_results,
+         raw                      = EXCLUDED.raw,
+         fetched_at               = EXCLUDED.fetched_at,
+         fetch_status             = EXCLUDED.fetch_status,
+         fetch_error              = EXCLUDED.fetch_error`,
+      [
+        params.student_email,
+        params.snapshot_date,
+        params.goal_repetitions,
+        params.min_accuracy_percent,
+        params.period_start,
+        params.period_end,
+        params.total_repetitions,
+        params.avg_accuracy,
+        params.spots_total,
+        params.spots_ok,
+        params.tournament_volume_target,
+        params.tournaments_played,
+        params.spot_results == null ? null : JSON.stringify(params.spot_results),
+        params.raw == null ? null : JSON.stringify(params.raw),
         params.status,
         params.error,
       ]
