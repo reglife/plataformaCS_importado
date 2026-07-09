@@ -20,6 +20,7 @@ import {
   FilePlus2,
   Target,
   Bot,
+  Dumbbell,
 } from "lucide-react";
 
 const mainNav = [
@@ -35,6 +36,7 @@ const mainNav = [
   { href: "/consolidar-playergroups", label: "Consolidar PGs", icon: GitMerge },
   { href: "/criar-playergroups", label: "Criar PGs (lote)", icon: FilePlus2 },
   { href: "/gestao-profit", label: "Gestao de Profit", icon: Target },
+  { href: "/controle-treinos", label: "Controle de Treinos", icon: Dumbbell },
 ];
 
 const engajamentoNav = [
