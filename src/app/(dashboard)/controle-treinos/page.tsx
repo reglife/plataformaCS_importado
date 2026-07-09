@@ -29,9 +29,6 @@ export default async function ControleTreinosPage({
     where.enrollments = { some: { memberGroup: sp.turma } };
   }
 
-  let statsError: string | null = null;
-  let statsByEmail = new Map<string, TrainingStatRow>();
-
   const [students, csMembers, turmasRaw, statsRes] = await Promise.all([
     prisma.student.findMany({
       where,
@@ -51,13 +48,17 @@ export default async function ControleTreinosPage({
       where: { memberGroup: { not: null } },
       orderBy: { memberGroup: "asc" },
     }),
-    getLatestTrainingStats().catch((e: unknown) => {
-      statsError = e instanceof Error ? e.message : String(e);
-      return { rows: [] as TrainingStatRow[] };
-    }),
+    getLatestTrainingStats().then(
+      (res) => ({ rows: res.rows, error: null as string | null }),
+      (e: unknown) => ({
+        rows: [] as TrainingStatRow[],
+        error: e instanceof Error ? e.message : String(e),
+      })
+    ),
   ]);
 
-  statsByEmail = new Map(
+  const statsError = statsRes.error;
+  const statsByEmail = new Map(
     statsRes.rows.map((r) => [r.student_email.trim().toLowerCase(), r])
   );
 
