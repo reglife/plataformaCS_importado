@@ -19,9 +19,15 @@ function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Data de hoje (UTC) como YYYY-MM-DD. */
+/**
+ * Data "de hoje" no fuso do Brasil (America/Sao_Paulo), como YYYY-MM-DD.
+ * snapshot_date é a chave do histórico, então usamos o dia local do CSM
+ * (não UTC), pra um refresh à noite não gravar como "amanhã".
+ */
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date());
 }
 
 export async function POST(req: NextRequest) {

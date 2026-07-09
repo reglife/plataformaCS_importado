@@ -5,6 +5,15 @@ import { TrainingMonitor, type TrainingStudent } from "./TrainingMonitor";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+// Valores validos do enum StudentSegment (prisma/schema.prisma).
+const VALID_SEGMENTS = [
+  "ONBOARDING",
+  "ADOPTING",
+  "ENGAGED",
+  "POWER_USER",
+  "AT_RISK",
+];
+
 interface SearchParams {
   turma?: string;
   cs?: string;
@@ -24,7 +33,9 @@ export default async function ControleTreinosPage({
     email: { not: "" },
   };
   if (sp.cs) where.csMemberId = sp.cs;
-  if (sp.segment) where.segment = sp.segment;
+  // segment é enum no Prisma: valida contra a allow-list pra um ?segment=xyz
+  // arbitrario na URL nao derrubar o findMany com 500.
+  if (sp.segment && VALID_SEGMENTS.includes(sp.segment)) where.segment = sp.segment;
   if (sp.turma) {
     where.enrollments = { some: { memberGroup: sp.turma } };
   }

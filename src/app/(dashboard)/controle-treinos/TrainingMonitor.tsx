@@ -59,14 +59,12 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
   }, [rows, search]);
 
   const summary = useMemo(() => {
-    let withData = 0;
     let totalReps = 0;
     let meetingVolume = 0; // >=1 spot ok
     let atRisk = 0; // sem dados ou 0 spots ok
     for (const r of filtered) {
       const s = r.stat;
       if (s && s.fetch_status === "ok") {
-        withData += 1;
         totalReps += s.total_repetitions ?? 0;
         if ((s.spots_ok ?? 0) >= 1) meetingVolume += 1;
         else atRisk += 1;
@@ -74,7 +72,7 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
         atRisk += 1;
       }
     }
-    return { withData, totalReps, meetingVolume, atRisk };
+    return { totalReps, meetingVolume, atRisk };
   }, [filtered]);
 
   function setFilter(key: "turma" | "cs" | "segment", value: string) {
@@ -174,7 +172,7 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
       {/* Cards de resumo */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SummaryCard label="Alunos no filtro" value={filtered.length} />
-        <SummaryCard label="Com dados" value={summary.withData} />
+        <SummaryCard label="Batendo meta de volume" value={summary.meetingVolume} />
         <SummaryCard label="Total de repetições" value={summary.totalReps.toLocaleString("pt-BR")} />
         <SummaryCard label="Em risco (0 spots OK / sem dado)" value={summary.atRisk} />
       </div>
@@ -301,13 +299,13 @@ function FragmentRow({
         <tr className="bg-neutral-900/40">
           <td colSpan={8} className="px-3 py-2">
             <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
-              {spots.map((sp) => {
+              {spots.map((sp, i) => {
                 const okReps = sp.repetitions >= goal;
                 const okAcc = sp.accuracyPercent >= minAcc;
                 const bad = !okReps || !okAcc;
                 return (
                   <div
-                    key={sp.spotName}
+                    key={`${sp.spotName}-${i}`}
                     className={`flex items-center justify-between rounded-md px-3 py-1.5 text-xs ${
                       bad ? "bg-destructive-500/10" : "bg-neutral-800/40"
                     }`}
