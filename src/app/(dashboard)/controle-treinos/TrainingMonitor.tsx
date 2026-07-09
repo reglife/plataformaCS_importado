@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, ChevronRight, Search } from "lucide-react";
+import {
+  RefreshCw,
+  ChevronRight,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+} from "lucide-react";
 import type { TrainingStatRow } from "@/lib/ranking-db";
 import type { SpotTrainingResult } from "@/services/reglifesim";
 
@@ -43,12 +50,56 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
+type SortKey = "name" | "reps" | "acc" | "spots" | "tournaments" | "updated";
+type SortDir = "asc" | "desc";
+
+// Colunas numéricas começam ordenando do maior pro menor (mais interessante primeiro).
+const NUMERIC_KEYS = new Set<SortKey>([
+  "reps",
+  "acc",
+  "spots",
+  "tournaments",
+  "updated",
+]);
+
+/** Valor comparável de uma linha p/ a coluna. `null` sempre vai pro fim. */
+function sortValue(r: TrainingStudent, key: SortKey): number | string | null {
+  const s = r.stat;
+  switch (key) {
+    case "name":
+      return r.name.toLowerCase();
+    case "reps":
+      return s?.total_repetitions ?? null;
+    case "acc":
+      return s?.avg_accuracy ?? null;
+    case "spots":
+      return s?.spots_ok ?? null;
+    case "tournaments":
+      return s?.tournaments_played ?? null;
+    case "updated":
+      return s?.fetched_at ? new Date(s.fetched_at).getTime() : null;
+  }
+}
+
 export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }: Props) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
+    key: "name",
+    dir: "asc",
+  });
+
+  function toggleSort(key: SortKey) {
+    setSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: NUMERIC_KEYS.has(key) ? "desc" : "asc" }
+    );
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -57,6 +108,20 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
       (r) => r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)
     );
   }, [rows, search]);
+
+  const sorted = useMemo(() => {
+    const mul = sort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const va = sortValue(a, sort.key);
+      const vb = sortValue(b, sort.key);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1; // nulos sempre por último
+      if (vb == null) return -1;
+      if (va < vb) return -1 * mul;
+      if (va > vb) return 1 * mul;
+      return 0;
+    });
+  }, [filtered, sort]);
 
   const summary = useMemo(() => {
     let totalReps = 0;
@@ -183,17 +248,17 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
           <thead className="bg-neutral-900/60 text-left text-xs uppercase tracking-wider text-neutral-500">
             <tr>
               <th className="px-3 py-2 w-8"></th>
-              <th className="px-3 py-2">Aluno</th>
-              <th className="px-3 py-2 text-right">Reps</th>
-              <th className="px-3 py-2 text-right">Acurácia média</th>
-              <th className="px-3 py-2 text-right">Spots OK</th>
-              <th className="px-3 py-2 text-right">Torneios</th>
-              <th className="px-3 py-2">Atualizado</th>
+              <SortTh label="Aluno" sortKey="name" sort={sort} onSort={toggleSort} />
+              <SortTh label="Reps" sortKey="reps" sort={sort} onSort={toggleSort} align="right" />
+              <SortTh label="Acurácia média" sortKey="acc" sort={sort} onSort={toggleSort} align="right" />
+              <SortTh label="Spots OK" sortKey="spots" sort={sort} onSort={toggleSort} align="right" />
+              <SortTh label="Torneios" sortKey="tournaments" sort={sort} onSort={toggleSort} align="right" />
+              <SortTh label="Atualizado" sortKey="updated" sort={sort} onSort={toggleSort} />
               <th className="px-3 py-2 w-8"></th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r) => {
+            {sorted.map((r) => {
               const s = r.stat;
               const isErr = s?.fetch_status === "error";
               const isOpen = expanded === r.id;
@@ -229,6 +294,44 @@ function SummaryCard({ label, value }: { label: string; value: number | string }
       <p className="text-[11px] uppercase tracking-wider text-neutral-500">{label}</p>
       <p className="mt-1 text-lg font-bold text-neutral-100">{value}</p>
     </div>
+  );
+}
+
+function SortTh({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  align,
+}: {
+  label: string;
+  sortKey: SortKey;
+  sort: { key: SortKey; dir: SortDir };
+  onSort: (key: SortKey) => void;
+  align?: "right";
+}) {
+  const active = sort.key === sortKey;
+  return (
+    <th className={`px-3 py-2 ${align === "right" ? "text-right" : ""}`}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={`inline-flex w-full items-center gap-1 uppercase tracking-wider transition-colors hover:text-neutral-300 ${
+          align === "right" ? "justify-end" : "justify-start"
+        } ${active ? "text-neutral-300" : ""}`}
+      >
+        {label}
+        {active ? (
+          sort.dir === "asc" ? (
+            <ArrowUp className="h-3 w-3" />
+          ) : (
+            <ArrowDown className="h-3 w-3" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-30" />
+        )}
+      </button>
+    </th>
   );
 }
 
