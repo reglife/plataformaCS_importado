@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchStudentEvaluations } from "@/services/reglifesim";
+import {
+  fetchStudentEvaluations,
+  type StudentEvaluation,
+} from "@/services/reglifesim";
 import { computeTrainingAggregates } from "@/lib/training-eval";
 import { upsertTrainingStat } from "@/lib/ranking-db";
 
@@ -8,11 +11,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 // A API do RegLifeSim tem throughput baixo (DynamoDB provisionado): lotes
-// grandes ou rajadas rápidas retornam HTTP 500. Por isso lotes pequenos e
-// pacing lento. Ver docs/superpowers/specs/2026-07-09-controle-treinos-design.md.
+// grandes ou rajadas rápidas retornam HTTP 500. Por isso lotes pequenos,
+// pacing lento e retry com backoff (a falha é transitória).
+// Ver docs/superpowers/specs/2026-07-09-controle-treinos-design.md.
 const MAX_EMAILS_PER_REQUEST = 200; // limite por chamada do client
 const EXTERNAL_BATCH = 20; // tamanho do lote enviado à API externa
 const DELAY_MS = 2000; // pausa entre lotes, gentil com o throughput deles
+const RETRY_TRIES = 4; // tentativas por lote antes de desistir
+const RETRY_BASE_MS = 1500; // espera inicial do backoff (dobra a cada tentativa)
+const RETRY_MAX_MS = 8000; // teto da espera do backoff
 
 interface Body {
   emails?: unknown;
@@ -20,6 +27,26 @@ interface Body {
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Busca um lote com retry + backoff exponencial. O 500 de throughput da API é
+ * transitório (o balde do DynamoDB reabastece), então esperar e repetir resolve
+ * a maioria das falhas de lote pequeno / aluno único. Relança se esgotar as tentativas.
+ */
+async function fetchBatchWithRetry(
+  batch: string[]
+): Promise<StudentEvaluation[]> {
+  let wait = RETRY_BASE_MS;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchStudentEvaluations(batch);
+    } catch (e) {
+      if (attempt >= RETRY_TRIES) throw e;
+      await sleep(wait);
+      wait = Math.min(wait * 2, RETRY_MAX_MS);
+    }
+  }
 }
 
 /**
@@ -70,7 +97,7 @@ export async function POST(req: NextRequest) {
   for (let i = 0; i < emails.length; i += EXTERNAL_BATCH) {
     const batch = emails.slice(i, i + EXTERNAL_BATCH);
     try {
-      const evaluations = await fetchStudentEvaluations(batch);
+      const evaluations = await fetchBatchWithRetry(batch);
       const byEmail = new Map(
         evaluations.map((e) => [e.studentEmail.trim().toLowerCase(), e])
       );
