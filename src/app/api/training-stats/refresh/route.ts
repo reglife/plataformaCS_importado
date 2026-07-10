@@ -7,9 +7,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const MAX_EMAILS_PER_REQUEST = 500; // limite por chamada do client
-const EXTERNAL_BATCH = 100; // tamanho do lote enviado à API externa
-const DELAY_MS = 150; // gentil com a API externa
+// A API do RegLifeSim tem throughput baixo (DynamoDB provisionado): lotes
+// grandes ou rajadas rápidas retornam HTTP 500. Por isso lotes pequenos e
+// pacing lento. Ver docs/superpowers/specs/2026-07-09-controle-treinos-design.md.
+const MAX_EMAILS_PER_REQUEST = 200; // limite por chamada do client
+const EXTERNAL_BATCH = 20; // tamanho do lote enviado à API externa
+const DELAY_MS = 2000; // pausa entre lotes, gentil com o throughput deles
 
 interface Body {
   emails?: unknown;
@@ -62,6 +65,7 @@ export async function POST(req: NextRequest) {
   const snapshot_date = todayISO();
   let ok = 0;
   let errors = 0;
+  let lastError: string | null = null;
 
   for (let i = 0; i < emails.length; i += EXTERNAL_BATCH) {
     const batch = emails.slice(i, i + EXTERNAL_BATCH);
@@ -74,25 +78,8 @@ export async function POST(req: NextRequest) {
       for (const email of batch) {
         const ev = byEmail.get(email);
         if (!ev) {
-          // email não voltou na resposta -> registra erro pra não sumir da tela
-          await upsertTrainingStat({
-            student_email: email,
-            snapshot_date,
-            goal_repetitions: null,
-            min_accuracy_percent: null,
-            period_start: null,
-            period_end: null,
-            total_repetitions: null,
-            avg_accuracy: null,
-            spots_total: null,
-            spots_ok: null,
-            tournament_volume_target: null,
-            tournaments_played: null,
-            spot_results: null,
-            raw: null,
-            status: "error",
-            error: "Sem retorno da API para este email",
-          });
+          // Email não voltou na resposta: NÃO gravamos nada — o snapshot
+          // anterior (se houver) fica intacto e a linha não vira "erro".
           errors += 1;
           continue;
         }
@@ -118,33 +105,15 @@ export async function POST(req: NextRequest) {
         ok += 1;
       }
     } catch (e) {
-      // batch inteiro falhou (rede/HTTP) -> marca todos como erro
-      const msg = e instanceof Error ? e.message : String(e);
-      for (const email of batch) {
-        await upsertTrainingStat({
-          student_email: email,
-          snapshot_date,
-          goal_repetitions: null,
-          min_accuracy_percent: null,
-          period_start: null,
-          period_end: null,
-          total_repetitions: null,
-          avg_accuracy: null,
-          spots_total: null,
-          spots_ok: null,
-          tournament_volume_target: null,
-          tournaments_played: null,
-          spot_results: null,
-          raw: null,
-          status: "error",
-          error: msg.slice(0, 300),
-        });
-        errors += 1;
-      }
+      // Lote inteiro falhou (tipicamente HTTP 500 de throughput da API).
+      // NÃO sobrescrevemos com "erro": deixamos o dado anterior intacto e só
+      // contamos a falha. O CSM roda "Atualizar" de novo pra pegar o que faltou.
+      errors += batch.length;
+      lastError = e instanceof Error ? e.message : String(e);
     }
 
     if (i + EXTERNAL_BATCH < emails.length) await sleep(DELAY_MS);
   }
 
-  return NextResponse.json({ total: emails.length, ok, errors });
+  return NextResponse.json({ total: emails.length, ok, errors, lastError });
 }
