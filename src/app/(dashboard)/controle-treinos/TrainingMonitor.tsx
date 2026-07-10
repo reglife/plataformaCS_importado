@@ -30,7 +30,10 @@ interface Props {
   statsError: string | null;
 }
 
-const CLIENT_CHUNK = 300; // emails por request ao /api/training-stats/refresh
+// Refresh "aos poucos": blocos pequenos com pausa entre eles, pra respeitar o
+// throughput baixo da API do RegLifeSim (lotes grandes/rajadas dão HTTP 500).
+const CLIENT_CHUNK = 200; // emails por request (a rota re-fatia em lotes menores)
+const CLIENT_DELAY_MS = 1000; // pausa entre blocos do cliente
 
 function relativeTime(iso: string | null): string {
   if (!iso) return "nunca atualizado";
@@ -48,6 +51,10 @@ function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 type SortKey = "name" | "reps" | "acc" | "spots" | "tournaments" | "updated";
@@ -161,7 +168,11 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
     setProgress({ done: 0, total: emails.length });
     try {
       let done = 0;
-      for (const part of chunk(emails, CLIENT_CHUNK)) {
+      let ok = 0;
+      let errors = 0;
+      const parts = chunk(emails, CLIENT_CHUNK);
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
         const res = await fetch("/api/training-stats/refresh", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -171,10 +182,24 @@ export function TrainingMonitor({ rows, turmas, csMembers, filters, statsError }
           const j = await res.json().catch(() => ({}));
           throw new Error(j.error || `HTTP ${res.status}`);
         }
+        const j = (await res.json().catch(() => ({}))) as {
+          ok?: number;
+          errors?: number;
+        };
+        ok += j.ok ?? 0;
+        errors += j.errors ?? part.length;
         done += part.length;
         setProgress({ done, total: emails.length });
+        // Pausa entre blocos pra não estourar o throughput da API.
+        if (i < parts.length - 1) await sleep(CLIENT_DELAY_MS);
       }
       router.refresh();
+      if (errors > 0) {
+        window.alert(
+          `Atualização parcial: ${ok} OK, ${errors} falharam (a API do RegLifeSim ` +
+            `limita o volume). Rode "Atualizar" de novo pra pegar os que faltaram.`
+        );
+      }
     } catch (e) {
       window.alert(`Falha no refresh: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
