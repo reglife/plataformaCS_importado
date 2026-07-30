@@ -25,6 +25,7 @@ interface Props {
 
 type SortKey = "name" | "inscription_at" | "profit" | "tournaments" | "fetched_at";
 type SortDir = "asc" | "desc";
+type WindowMode = "since_inscription" | "last_30d";
 
 const BATCH_SIZE = 20;
 
@@ -83,6 +84,7 @@ export function CareerTab({ data, loadError }: Props) {
   const [onlyNever, setOnlyNever] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("profit");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [windowMode, setWindowMode] = useState<WindowMode>("since_inscription");
   const [overlay, setOverlay] = useState<Map<string, Overlay>>(new Map());
   const [progress, setProgress] = useState<Progress>({
     running: false,
@@ -93,12 +95,26 @@ export function CareerTab({ data, loadError }: Props) {
   });
 
   // Aplica o overlay local sobre as linhas vindas do servidor.
+  // No modo "últimos 30 dias" os dados são só ao vivo (não persistidos), então
+  // as linhas sem overlay não podem exibir os números "desde inscrição" do banco:
+  // ficam em branco até serem consultadas nessa janela.
   const baseRows: CareerStatsRow[] = useMemo(() => {
     if (!data) return [];
-    if (overlay.size === 0) return data.rows;
+    const live = windowMode === "last_30d";
+    if (overlay.size === 0 && !live) return data.rows;
     return data.rows.map((r) => {
       const o = overlay.get(r.nickname);
-      if (!o) return r;
+      if (!o) {
+        if (!live) return r;
+        return {
+          ...r,
+          profit: null,
+          tournaments: null,
+          fetched_at: null,
+          fetch_status: null,
+          fetch_error: null,
+        };
+      }
       return {
         ...r,
         profit: o.profit,
@@ -108,7 +124,7 @@ export function CareerTab({ data, loadError }: Props) {
         fetch_error: o.fetch_error,
       };
     });
-  }, [data, overlay]);
+  }, [data, overlay, windowMode]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -220,7 +236,7 @@ export function CareerTab({ data, loadError }: Props) {
           const resp = await fetch("/api/career-stats/refresh", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ nicknames: batch }),
+            body: JSON.stringify({ nicknames: batch, window: windowMode }),
           });
           const json = (await resp.json()) as {
             results?: Array<{
@@ -263,16 +279,38 @@ export function CareerTab({ data, loadError }: Props) {
       }
 
       setProgress((p) => ({ ...p, running: false }));
-      router.refresh(); // reconcilia com o banco
+      // Modo 30 dias é só ao vivo (nada persistido): reconciliar com o banco
+      // apagaria os números da janela. Só reconcilia no modo "desde inscrição".
+      if (windowMode === "since_inscription") {
+        router.refresh(); // reconcilia com o banco
+      }
     },
-    [progress.running, router]
+    [progress.running, router, windowMode]
   );
+
+  // Troca de janela: limpa o overlay e o progresso para não misturar números
+  // de janelas diferentes na mesma tabela.
+  const switchWindow = useCallback(
+    (mode: WindowMode) => {
+      if (progress.running) return;
+      setWindowMode((cur) => {
+        if (cur === mode) return cur;
+        setOverlay(new Map());
+        setProgress({ running: false, done: 0, total: 0, ok: 0, errors: 0 });
+        return mode;
+      });
+    },
+    [progress.running]
+  );
+
+  const isLast30 = windowMode === "last_30d";
 
   const handleRefreshAll = () => {
     const nicks = filtered.map((r) => r.nickname);
     if (nicks.length === 0) return;
+    const janela = isLast30 ? "últimos 30 dias" : "desde a inscrição";
     const ok = window.confirm(
-      `Isso vai consultar ${nicks.length} jogador(es) no SharkScope e pode gastar créditos. Continuar?`
+      `Isso vai consultar ${nicks.length} jogador(es) no SharkScope (janela: ${janela}) e pode gastar créditos. Continuar?`
     );
     if (ok) runRefresh(nicks);
   };
@@ -323,6 +361,33 @@ export function CareerTab({ data, loadError }: Props) {
     <>
       {/* Toolbar propria (buyin class das outras abas nao se aplica aqui) */}
       <div className="flex flex-wrap items-center gap-3">
+        {/* Seletor de janela: desde inscrição (banco) x últimos 30 dias (ao vivo) */}
+        <div className="inline-flex rounded-md border border-neutral-800 bg-background-secondary p-0.5">
+          <button
+            type="button"
+            onClick={() => switchWindow("since_inscription")}
+            disabled={progress.running}
+            className={`px-2.5 py-1 text-xs font-medium rounded transition-colors disabled:cursor-not-allowed ${
+              !isLast30
+                ? "bg-primary-500 text-white"
+                : "text-neutral-400 hover:text-neutral-100"
+            }`}
+          >
+            Desde inscrição
+          </button>
+          <button
+            type="button"
+            onClick={() => switchWindow("last_30d")}
+            disabled={progress.running}
+            className={`px-2.5 py-1 text-xs font-medium rounded transition-colors disabled:cursor-not-allowed ${
+              isLast30
+                ? "bg-primary-500 text-white"
+                : "text-neutral-400 hover:text-neutral-100"
+            }`}
+          >
+            Últimos 30 dias
+          </button>
+        </div>
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-500" />
           <input
@@ -372,55 +437,69 @@ export function CareerTab({ data, loadError }: Props) {
         </div>
       ) : null}
 
-      {/* Marcos de profit (periodo inscricao -> hoje) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard
-          label="Em alcance de 1k"
-          value={fmtInt(milestones.near1k)}
-          tone="text-primary-500"
-          icon={<Target className="h-5 w-5 text-primary-500" />}
-        />
-        <StatCard
-          label="Em alcance de 10k"
-          value={fmtInt(milestones.near10k)}
-          tone="text-success-500"
-          icon={<TrendingUp className="h-5 w-5 text-success-500" />}
-        />
-        <StatCard
-          label="Acima de 10k"
-          value={fmtInt(milestones.over10k)}
-          tone="text-neutral-100"
-          icon={<Trophy className="h-5 w-5 text-neutral-400" />}
-        />
-      </div>
+      {isLast30 ? (
+        /* Aviso da janela ao vivo — dados só de sessão, não persistidos. */
+        <Card className="p-3 border-primary-500/30 bg-primary-500/5">
+          <p className="text-xs text-neutral-400">
+            Janela <strong className="text-neutral-100">últimos 30 dias</strong>{" "}
+            (ao vivo). Clique em atualizar para consultar o SharkScope nesse
+            período — os números não são salvos e valem só para esta sessão. Os
+            marcos de longo prazo ficam ocultos aqui.
+          </p>
+        </Card>
+      ) : (
+        <>
+          {/* Marcos de profit (periodo inscricao -> hoje) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <StatCard
+              label="Em alcance de 1k"
+              value={fmtInt(milestones.near1k)}
+              tone="text-primary-500"
+              icon={<Target className="h-5 w-5 text-primary-500" />}
+            />
+            <StatCard
+              label="Em alcance de 10k"
+              value={fmtInt(milestones.near10k)}
+              tone="text-success-500"
+              icon={<TrendingUp className="h-5 w-5 text-success-500" />}
+            />
+            <StatCard
+              label="Acima de 10k"
+              value={fmtInt(milestones.over10k)}
+              tone="text-neutral-100"
+              icon={<Trophy className="h-5 w-5 text-neutral-400" />}
+            />
+          </div>
 
-      {/* Marcos de jogos (torneios no periodo) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Proximos de 500 jogos"
-          value={fmtInt(milestones.near500g)}
-          tone="text-primary-500"
-          icon={<Target className="h-5 w-5 text-primary-500" />}
-        />
-        <StatCard
-          label="Acima de 500 jogos"
-          value={fmtInt(milestones.over500g)}
-          tone="text-neutral-100"
-          icon={<Dices className="h-5 w-5 text-neutral-400" />}
-        />
-        <StatCard
-          label="Proximos de 2 mil jogos"
-          value={fmtInt(milestones.near2kg)}
-          tone="text-primary-500"
-          icon={<Target className="h-5 w-5 text-primary-500" />}
-        />
-        <StatCard
-          label="Acima de 2 mil jogos"
-          value={fmtInt(milestones.over2kg)}
-          tone="text-success-500"
-          icon={<Trophy className="h-5 w-5 text-success-500" />}
-        />
-      </div>
+          {/* Marcos de jogos (torneios no periodo) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Proximos de 500 jogos"
+              value={fmtInt(milestones.near500g)}
+              tone="text-primary-500"
+              icon={<Target className="h-5 w-5 text-primary-500" />}
+            />
+            <StatCard
+              label="Acima de 500 jogos"
+              value={fmtInt(milestones.over500g)}
+              tone="text-neutral-100"
+              icon={<Dices className="h-5 w-5 text-neutral-400" />}
+            />
+            <StatCard
+              label="Proximos de 2 mil jogos"
+              value={fmtInt(milestones.near2kg)}
+              tone="text-primary-500"
+              icon={<Target className="h-5 w-5 text-primary-500" />}
+            />
+            <StatCard
+              label="Acima de 2 mil jogos"
+              value={fmtInt(milestones.over2kg)}
+              tone="text-success-500"
+              icon={<Trophy className="h-5 w-5 text-success-500" />}
+            />
+          </div>
+        </>
+      )}
 
       {/* Cards de resumo (conjunto filtrado) */}
       <div className="grid grid-cols-3 gap-4">
@@ -470,7 +549,8 @@ export function CareerTab({ data, loadError }: Props) {
       <Card className="p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-semibold text-neutral-100">
-            Acompanhamento por jogador (inscrição → hoje)
+            Acompanhamento por jogador{" "}
+            {isLast30 ? "(últimos 30 dias)" : "(inscrição → hoje)"}
           </h3>
           <Badge variant="secondary">{sorted.length}</Badge>
         </div>

@@ -8,9 +8,13 @@ export const maxDuration = 300;
 
 const MAX_BATCH = 25;
 const DELAY_MS = 150; // gentil com o rate-limit do SharkScope
+const WINDOW_DAYS = 30;
+
+type WindowMode = "since_inscription" | "last_30d";
 
 interface Body {
   nicknames?: unknown;
+  window?: unknown; // "since_inscription" (default) | "last_30d"
 }
 
 export interface RefreshResult {
@@ -70,47 +74,74 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const inscriptions = await getInscriptionDates(nicknames);
+  const windowMode: WindowMode =
+    body.window === "last_30d" ? "last_30d" : "since_inscription";
+  const last30 = windowMode === "last_30d";
+
   const to = todayISO();
   const toDate = new Date(`${to}T00:00:00Z`);
+  // Janela "últimos 30 dias": range fixo (hoje - 30d) para todos, sem persistir.
+  const from30Iso = last30
+    ? new Date(toDate.getTime() - WINDOW_DAYS * 86400 * 1000)
+        .toISOString()
+        .slice(0, 10)
+    : null;
+  // Janela "desde inscrição": range por jogador vindo de playergroup_inscriptions.
+  const inscriptions = last30
+    ? null
+    : await getInscriptionDates(nicknames);
   const results: RefreshResult[] = [];
 
   for (let i = 0; i < nicknames.length; i++) {
     const nick = nicknames[i];
-    const inscIso = inscriptions.get(nick);
-    if (!inscIso) {
-      // sem inscricao cadastrada -> nao da pra montar o range
-      await upsertCareerStat({
-        nickname: nick,
-        profit: null,
-        tournaments: null,
-        range_from: to,
-        range_to: to,
-        raw_stats: null,
-        status: "error",
-        error: "Sem data de inscricao em playergroup_inscriptions",
-      });
-      results.push({
-        nickname: nick,
-        status: "error",
-        error: "Sem data de inscricao",
-      });
-      continue;
+
+    // Resolve o range desta linha conforme a janela escolhida.
+    let fromIso: string;
+    if (last30) {
+      fromIso = from30Iso as string;
+    } else {
+      const inscIso = inscriptions!.get(nick);
+      if (!inscIso) {
+        // sem inscricao cadastrada -> nao da pra montar o range
+        await upsertCareerStat({
+          nickname: nick,
+          profit: null,
+          tournaments: null,
+          range_from: to,
+          range_to: to,
+          raw_stats: null,
+          status: "error",
+          error: "Sem data de inscricao em playergroup_inscriptions",
+        });
+        results.push({
+          nickname: nick,
+          status: "error",
+          error: "Sem data de inscricao",
+        });
+        if (i < nicknames.length - 1) await sleep(DELAY_MS);
+        continue;
+      }
+      fromIso = inscIso.slice(0, 10);
     }
-    const fromDate = new Date(`${inscIso.slice(0, 10)}T00:00:00Z`);
+
+    const fromDate = new Date(`${fromIso}T00:00:00Z`);
     const res = await fetchCareerStats(nick, fromDate, toDate);
 
     if (res.ok) {
-      await upsertCareerStat({
-        nickname: nick,
-        profit: res.profit,
-        tournaments: res.tournaments,
-        range_from: inscIso.slice(0, 10),
-        range_to: to,
-        raw_stats: res.raw,
-        status: "ok",
-        error: null,
-      });
+      // Modo 30 dias é só ao vivo: não grava em career_stats para não
+      // sobrescrever os dados "desde inscrição".
+      if (!last30) {
+        await upsertCareerStat({
+          nickname: nick,
+          profit: res.profit,
+          tournaments: res.tournaments,
+          range_from: fromIso,
+          range_to: to,
+          raw_stats: res.raw,
+          status: "ok",
+          error: null,
+        });
+      }
       results.push({
         nickname: nick,
         status: "ok",
@@ -118,16 +149,18 @@ export async function POST(req: NextRequest) {
         tournaments: res.tournaments,
       });
     } else {
-      await upsertCareerStat({
-        nickname: nick,
-        profit: null,
-        tournaments: null,
-        range_from: inscIso.slice(0, 10),
-        range_to: to,
-        raw_stats: null,
-        status: "error",
-        error: res.error,
-      });
+      if (!last30) {
+        await upsertCareerStat({
+          nickname: nick,
+          profit: null,
+          tournaments: null,
+          range_from: fromIso,
+          range_to: to,
+          raw_stats: null,
+          status: "error",
+          error: res.error,
+        });
+      }
       results.push({ nickname: nick, status: "error", error: res.error });
     }
 
@@ -139,6 +172,9 @@ export async function POST(req: NextRequest) {
     total: results.length,
     ok,
     errors: results.length - ok,
+    window: windowMode,
+    range_from: last30 ? from30Iso : null,
+    range_to: to,
     results,
   });
 }
